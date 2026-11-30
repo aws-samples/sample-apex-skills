@@ -37,7 +37,7 @@ Ask your agent in plain words and the matching skill loads:
 
 > Is my EKS cluster ready to upgrade to 1.32?
 
-In Claude Code this install also adds `/apex:*` commands, such as `/apex:eks-upgrade-check`; Kiro CLI gets the workflows, without the `eks` hub, as manual steering files in `~/.kiro/steering/`.
+In Claude Code this install also adds `/apex:*` commands, such as `/apex:eks-upgrade-check`; Kiro CLI gets the workflows, without the `eks` hub, as manual steering files in `~/.kiro/steering/`. Both come only from a v1 release, not from `main`.
 
 Flags, updates and uninstall: [installer README](misc/installer/README.md).
 

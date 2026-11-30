@@ -13,7 +13,7 @@ name: apex-base
 parents: []
 
 # Members whose text today conflicts with a rule here, and who changes it
-# (read at sample-apex-skills origin/main 7efa0776):
+# (read at sample-apex-skills origin/main 0fecaa7c):
 # - eks-recon reads Secret objects for Helm releases (`helm list` and the
 #   owner=helm Secret fallback, references/addons.md, agents/addons-recon.md)
 #   and the Prometheus config (references/observability.md); it moves to
@@ -26,8 +26,9 @@ parents: []
 # - eks-operation-review (owner-held, vendored) needs the EKS MCP
 #   Server and reads Secret key names in check 3.1
 #   (references/access-identity.md): its owner changes it. Issue 189
-#   (open, checked on 2026-11-16) tracks the MCP hard-halt; its Secret item
-#   keeps the names-only read, so the Secret clause has no issue yet.
+#   (open, checked on 2026-11-30) tracks the MCP hard-halt and, since
+#   2026-11-16, the Secret clause: check 3.1's key-name scan lists whole
+#   Secrets, so it is a Secret read.
 # - The router's runbooks hold 16 `../../../<skill>/` paths, against
 #   apex.no-path-into-another-skill, all in the vendored eks-operation-review
 #   runbook (aws-samples/sample-apex-skills#520).
@@ -35,8 +36,6 @@ parents: []
 #   runbook (SKILL.md:18, UPSTREAM.md:20), against
 #   apex.no-path-into-another-skill: its owner changes it.
 # - eks-platform-engineering pauses an ArgoCD sync "only after the user confirms" (SKILL.md, Guardrails), short of apex.read-only-unless-confirmed; it changes in step 5.
-# The router's `helm list` is replaced in this piece (skills/apex/SKILL.md,
-# shared rule 1).
 
 # Deterministic checks one CI script runs on every member.
 # status "exists" names today's command; "planned" is not built yet.

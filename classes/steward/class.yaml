@@ -1,6 +1,9 @@
 # Steward: skills that maintain the APEX repo (update-docs, apex-new-skill).
 # Its members run the repo generators below, the add-a-skill steps and the
-# class sync.
+# class sync. It holds no rules of its own: what its members share is the
+# commands below, not rule text, so it has no rules.md. It stays as a class
+# for those commands; once every skill has joined a class, an empty class is
+# looked at again.
 
 name: steward
 parents: [apex-base]
