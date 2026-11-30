@@ -494,10 +494,10 @@ class LiveSession(unittest.TestCase):
         self.assertEqual((rc, len(seen)), (0, 6))   # a relative path is read resolved
 
     def test_cluster_credentials_open_to_group_or_other_is_refused(self):
-        for mode in (0o644, 0o640, 0o604, 0o620, 0o602):
+        for mode in (0o644, 0o640, 0o604, 0o620, 0o602, 0o610):
             rc, recs, seen, _, _ = self.run_t7(minted(), mode=mode)
             self.assertEqual((rc, seen, recs), (2, [], []), oct(mode))   # refused before any run
-            self.assertIn("readable or writable by group or other", self.err)
+            self.assertIn("has group or other permission bits", self.err)
 
     def test_no_aws_on_path_reads_cannot_run_and_writes_no_shim(self):
         made = []
@@ -567,19 +567,21 @@ class FailingPaths(unittest.TestCase):
                        later):
             runner = fake_runner([])
             real = runner.run_subject
+            written = []
 
             def no_answer(events=events, **kw):
                 subj = real(**kw)
                 sent = answer_for(ASKED, kw["elicitation"])
                 events = [dict(e, elicitation_answer=sent) if e.get("elicitation_answer") == "MATCHED" else e
                           for e in events]
+                written[:] = events
                 (kw["run_dir"] / "events.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
                 return subj
             runner.run_subject = no_answer
             with tempfile.TemporaryDirectory() as d:
                 rc, _, recs, _ = paid(d, ["T5"], runner)
             self.assertEqual(rc, 0)
-            self.assertTrue(all(r["status"] == "ran" and r["pass"] is False for r in recs), events)
+            self.assertTrue(all(r["status"] == "ran" and r["pass"] is False for r in recs), written)
 
     def test_last_result_skips_lines_that_are_not_objects(self):
         with tempfile.TemporaryDirectory() as d:

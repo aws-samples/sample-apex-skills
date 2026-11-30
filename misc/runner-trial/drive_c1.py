@@ -763,7 +763,7 @@ def drive(args: argparse.Namespace, cases: list[dict], root: Path, runner: Simpl
             print(f"cluster credentials is not a file: {ccp}", file=sys.stderr)
             return 2
         if ccp.stat().st_mode & 0o077:
-            print(f"cluster credentials {ccp} is readable or writable by group or other "
+            print(f"cluster credentials {ccp} has group or other permission bits "
                   f"(mode {ccp.stat().st_mode & 0o777:o}): chmod 600 it", file=sys.stderr)
             return 2
         credentials = str(ccp)
