@@ -223,8 +223,8 @@ def _pattern_error(patterns: list, assertion: dict) -> str | None:
     for pattern in patterns:
         try:
             re.compile(pattern, _get_flags(assertion))
-        except (re.error, TypeError, OverflowError) as e:
-            return f"invalid pattern {pattern!r}: {e}"
+        except (re.error, TypeError, OverflowError, RecursionError) as e:
+            return f"invalid pattern or flags {pattern!r}: {e}"
     return None
 
 

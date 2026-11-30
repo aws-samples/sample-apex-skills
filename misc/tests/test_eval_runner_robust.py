@@ -221,7 +221,8 @@ class ToolArgsSchemaCheck(unittest.TestCase):
 class KnowledgePatternCheck(unittest.TestCase):
     """validate_assertion compiles a flat assertion's pattern or patterns with
     its flags, so a bad one fails that assertion instead of raising in
-    evaluate. A group child's pattern is not compiled: it still raises."""
+    evaluate. Compiling a group child's pattern is left open, pending a
+    decision; until then a bad child regex still raises at evaluate time."""
 
     def err(self, **assertion):
         return knowledge_assertions.validate_assertion(dict(assertion, source="SKILL.md:1"))
@@ -243,6 +244,13 @@ class KnowledgePatternCheck(unittest.TestCase):
     def test_overflow_repeat_is_rejected(self):
         self.assertIn("Invalid pattern",
                       str(self.err(type="regex-match", pattern="a{4294967296}")))
+
+    def test_deeply_nested_pattern_is_rejected(self):
+        # 1000 nested groups raise RecursionError in re.compile at the default
+        # recursion limit of 1000 (checked on Python 3.9.16 and 3.15.2).
+        deep = "(" * 1000 + ")" * 1000
+        self.assertIn("Invalid pattern",
+                      str(self.err(type="regex-match", pattern=deep)))
 
     def test_clean_entry_scores_beside_a_bad_one(self):
         clean = {"type": "must-contain-one-of", "patterns": ["x", "b"], "flags": "",
