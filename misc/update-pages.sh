@@ -7,6 +7,7 @@
 #
 # Inputs (sources of truth):
 #   skills/**/*.md        (except skills/README.md — marker-generated)
+#                         (nor skills/*/references/classes/*.md: class reference copies, not pages)
 #   examples/**/*.md      (README.md → index.md wrappers)
 #   examples/**/*.html    (copied to static/)
 #   examples/**/*.png     (copied to static/)
@@ -1035,6 +1036,8 @@ for src in "${ALL_MD[@]}"; do
   # Skip skills/README.md and devops-agent/README.md (marker-generated, not docs pages)
   [[ "$src" == "skills/README.md" ]] && continue
   [[ "$src" == "devops-agent/README.md" ]] && continue
+  # Skip class reference copies under references/classes/: no duplicate page per member skill. Flat references/<class>-<file>.md copies are not matched.
+  [[ "$src" == skills/*/references/classes/*.md ]] && continue
 
   out_file="$(compute_out_path "$src")"
   [[ -n "$out_file" ]] || continue
