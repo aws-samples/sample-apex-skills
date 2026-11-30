@@ -75,6 +75,36 @@ class DetectPendingQuestion(unittest.TestCase):
             "Should I pin it to https://example.com/v2?",
         )
 
+    def test_closing_offer_is_not_a_question(self):
+        text = "The design is ready.\n\nWant me to confirm the region?"
+        self.assertIsNone(detect_pending_question([_assistant(_text(text))]))
+
+    def test_closing_offer_with_a_choice_is_a_question(self):
+        text = "Plan ready.\n\nWould you like me to use Karpenter or managed node groups?"
+        self.assertEqual(
+            detect_pending_question([_assistant(_text(text))]),
+            "Would you like me to use Karpenter or managed node groups?",
+        )
+
+    def test_question_that_is_not_an_offer_still_counts(self):
+        text = "I can build this.\n\nWhich region should I deploy to?"
+        self.assertEqual(
+            detect_pending_question([_assistant(_text(text))]),
+            "Which region should I deploy to?",
+        )
+
+    def test_question_before_a_closing_offer_is_missed(self):
+        # The stated limit: only the paragraph's last question is read.
+        text = "Plan ready.\n\nWhich region? Want me to use defaults?"
+        self.assertIsNone(detect_pending_question([_assistant(_text(text))]))
+
+    def test_should_i_is_not_a_closing_offer(self):
+        text = "Plan ready.\n\nShould I use the defaults?"
+        self.assertEqual(
+            detect_pending_question([_assistant(_text(text))]),
+            "Should I use the defaults?",
+        )
+
     def test_question_mark_in_a_fenced_block_is_not_a_question(self):
         text = (
             "Here is the node group module:\n\n```hcl\n"

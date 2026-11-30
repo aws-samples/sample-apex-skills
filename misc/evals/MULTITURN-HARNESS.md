@@ -74,12 +74,12 @@ PR 570 merged into main as 4b34709f.
 
 ### 3.1 Plain-text question heuristic
 
-eks-build, eks-design and eks-mcp-server ask in plain text, not with `AskUserQuestion` (`elicitation.py:69-72 @ 33a5bc2f`). With no `AskUserQuestion` in the final assistant message, `detect_pending_question` takes that message's last non-empty text block, reads a closed fenced block as one paragraph, splits it on blank lines, and returns the last paragraph if it holds a `?` outside an inline code span or a URL, else None (`elicitation.py:98-102 @ 33a5bc2f`). `AskUserQuestion` still wins when present (`elicitation.py:89-97 @ 33a5bc2f`).
+eks-build, eks-design and eks-mcp-server ask in plain text, not with `AskUserQuestion` (`elicitation.py:69-72 @ 33a5bc2f`). With no `AskUserQuestion` in the final assistant message, `detect_pending_question` takes that message's last non-empty text block, reads a closed fenced block as one paragraph, splits it on blank lines, and returns the last paragraph if it holds a `?` outside an inline code span or a URL and its last sentence ending in `?` is not a closing offer (the limits below), else None (`elicitation.py:98-102 @ 33a5bc2f`). `AskUserQuestion` still wins when present (`elicitation.py:89-97 @ 33a5bc2f`).
 
-Stated limits (`elicitation.py:77-83 @ 33a5bc2f`):
+Stated limits (the `detect_pending_question` docstring in `elicitation.py`):
 
-- False negative: a question followed by another paragraph, such as an options paragraph or a sign-off, is missed, and so is a question on a fence's closing line.
-- False positive: a closing offer that ends in `?` counts as a question, such as "Want me to confirm?" (the "confirm" false catch). It is then sent to `match_answer`, so a canned turn whose regex matches the offer answers it.
+- False negative: a question followed by another paragraph, such as an options paragraph or a sign-off, is missed, and so are a question on a fence's closing line, a real question before a closing offer in the same paragraph and a real question phrased as a closing offer with no choice in it.
+- Closing offer: a last question opening "Want me to", "Would you like me to" or "Do you want me to", with no " or ", is not read as a question, so `match_answer` never answers it.
 - A fence of 4 or more backticks is closed early by an inner ```` ``` ```` line, so a `?` in the rest of that block counts.
 
 ### 3.2 `elicitation_answer` record
