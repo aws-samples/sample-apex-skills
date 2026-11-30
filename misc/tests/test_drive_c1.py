@@ -362,7 +362,8 @@ class LiveSession(unittest.TestCase):
             kc = Path(extra["KUBECONFIG"])
             shim = kc.parent / "bin" / "aws"
             ran = subprocess.run([str(shim), "eks", "list-clusters"], capture_output=True, text=True, env={
-                "PATH": extra["PATH"], "AWS_ACCESS_KEY_ID": "AKIAEVALROLE", "AWS_PROFILE": "host-admin",
+                "PATH": extra["PATH"], "AWS_ACCESS_KEY_ID": "AKIAEVALROLE", "AWS_SECRET_ACCESS_KEY": "evalsecret",
+                "AWS_SESSION_TOKEN": "evaltoken", "AWS_PROFILE": "host-admin",
                 "AWS_DEFAULT_PROFILE": "host-admin"}).stdout \
                 if shim.exists() else None
             cred = shim.parent / "credentials"
@@ -493,7 +494,7 @@ class LiveSession(unittest.TestCase):
         self.assertEqual((rc, len(seen)), (0, 6))   # a relative path is read resolved
 
     def test_cluster_credentials_open_to_group_or_other_is_refused(self):
-        for mode in (0o644, 0o640, 0o604):
+        for mode in (0o644, 0o640, 0o604, 0o620, 0o602):
             rc, recs, seen, _, _ = self.run_t7(minted(), mode=mode)
             self.assertEqual((rc, seen, recs), (2, [], []), oct(mode))   # refused before any run
             self.assertIn("readable or writable by group or other", self.err)
@@ -555,16 +556,23 @@ class FailingPaths(unittest.TestCase):
             {"type": "tool_use", "id": "q2", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which pattern?"}]}}]}}
         # one turn; result events with no question (background agents finishing); a question never answered;
         # a question no canned answer matches, then a later result; a matched question followed by a later
-        # turn that records no answer sent (a background turn), or another answer than the matched one
+        # turn that records no answer sent (a background turn), or another answer than the matched one; the
+        # matched answer on a later event, not the next one (the resumed turn's first)
+        later = [ASKED, done, {"type": "system", "subtype": "init"},
+                 {"type": "system", "subtype": "init", "elicitation_answer": "MATCHED"}, done]
         for events in ([done], [done, {"type": "system", "subtype": "init"}, done] * 2, [done, ASKED, done],
                        [{"type": "system", "subtype": "init"}, unmatched, done, done],
                        [ASKED, done, {"type": "system", "subtype": "init"}, done],
-                       [ASKED, done, {"type": "system", "subtype": "init", "elicitation_answer": "us-east-9"}, done]):
+                       [ASKED, done, {"type": "system", "subtype": "init", "elicitation_answer": "us-east-9"}, done],
+                       later):
             runner = fake_runner([])
             real = runner.run_subject
 
             def no_answer(events=events, **kw):
                 subj = real(**kw)
+                sent = answer_for(ASKED, kw["elicitation"])
+                events = [dict(e, elicitation_answer=sent) if e.get("elicitation_answer") == "MATCHED" else e
+                          for e in events]
                 (kw["run_dir"] / "events.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
                 return subj
             runner.run_subject = no_answer
@@ -572,6 +580,12 @@ class FailingPaths(unittest.TestCase):
                 rc, _, recs, _ = paid(d, ["T5"], runner)
             self.assertEqual(rc, 0)
             self.assertTrue(all(r["status"] == "ran" and r["pass"] is False for r in recs), events)
+
+    def test_last_result_skips_lines_that_are_not_objects(self):
+        with tempfile.TemporaryDirectory() as d:
+            ev = Path(d) / "events.jsonl"
+            ev.write_text('1\n"text"\n[{"type": "result"}]\nnull\n{"type": "result", "result": "ok"}\nnot json\n')
+            self.assertEqual(drive_c1.last_result(ev), ({"type": "result", "result": "ok"}, 1))
 
     def test_subject_failure_counts_in_runs(self):
         runner, n = fake_runner([]), []

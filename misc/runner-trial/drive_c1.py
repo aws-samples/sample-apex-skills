@@ -27,8 +27,8 @@ cases.md, Credentials and permissions, for the eval role's status. The
 subject runs as your OS user with bypassPermissions inside the runner's
 bubblewrap wall (run_triggering.wall_off_host), which is not a hard fence
 (the network stays open, so on an EC2 host the subject reaches the instance
-role through the metadata endpoint unless that is blocked): cases.md,
-Credentials and permissions, says what it hides, what the subject
+role through the metadata endpoint unless that is blocked):
+misc/evals/README.md, Eval-role setup, says what it hides, what the subject
 and the grader still reach and how to fence the gate.
 
 Output (--out): runs.jsonl, one line per run (case, arm, run, status, pass,
@@ -271,7 +271,7 @@ def last_result(events_path: Path) -> tuple[dict, int]:
         for line in events_path.read_text().splitlines():
             with contextlib.suppress(json.JSONDecodeError):
                 evt = json.loads(line)
-                if evt.get("type") == "result":
+                if isinstance(evt, dict) and evt.get("type") == "result":
                     results.append(evt)
     return (results[-1] if results else {}), len(results)
 
@@ -698,8 +698,9 @@ def main(argv: list[str] | None = None, runner: SimpleNamespace | None = None) -
     p.add_argument("--cluster-credentials", help="file outside ~/.aws holding a session you minted before the run for "
                                                  "the kubeconfig's aws profile: a [<profile>] section with "
                                                  "aws_access_key_id, aws_secret_access_key, aws_session_token and "
-                                                 "expiration (the only keys used), mode 600 (a file open to group or "
-                                                 "other is refused); the driver reads it before each T7 run and "
+                                                 "expiration (the only keys used), no group or other bits (a file "
+                                                 "open to group or other is refused); the driver reads it before each "
+                                                 "T7 run and "
                                                  "never signs in itself; the subject's wall hides your home directory "
                                                  "(~/.aws included), the repo, the temp dir, /tmp and your user runtime "
                                                  "directory by path, but not a "
