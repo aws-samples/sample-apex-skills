@@ -304,7 +304,7 @@ def _validate_child_assertion(assertion: dict, group_name: str, index: int) -> s
             return f"Group '{group_name}' child[{index}]: 'when_parent_matches' must be a string regex"
         try:
             re.compile(wpm)
-        except re.error as e:
+        except (re.error, OverflowError, RecursionError) as e:
             return f"Group '{group_name}' child[{index}]: invalid 'when_parent_matches' regex: {e}"
     return None
 

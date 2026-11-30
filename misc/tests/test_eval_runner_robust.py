@@ -222,7 +222,8 @@ class KnowledgePatternCheck(unittest.TestCase):
     """validate_assertion compiles a flat assertion's pattern or patterns with
     its flags, so a bad one fails that assertion instead of raising in
     evaluate. Compiling a group child's pattern is left open, pending a
-    decision; until then a bad child regex still raises at evaluate time."""
+    decision; until then a child's pattern, patterns and flags are not
+    compiled, so a bad one can still raise when evaluate reaches it."""
 
     def err(self, **assertion):
         return knowledge_assertions.validate_assertion(dict(assertion, source="SKILL.md:1"))
@@ -251,6 +252,17 @@ class KnowledgePatternCheck(unittest.TestCase):
         deep = "(" * 1000 + ")" * 1000
         self.assertIn("Invalid pattern",
                       str(self.err(type="regex-match", pattern=deep)))
+
+    def test_group_child_bad_when_parent_matches_is_rejected(self):
+        # A too-large repeat raises OverflowError and 1000 nested groups raise
+        # RecursionError in re.compile; both must come back as an error string.
+        for wpm in ("a{4294967296}", "(" * 1000 + ")" * 1000):
+            group = {"group": "g", "assertions": [
+                {"type": "must-contain", "pattern": "a", "source": "SKILL.md:1"},
+                {"type": "must-contain", "pattern": "b", "source": "SKILL.md:1",
+                 "when_parent_matches": wpm}]}
+            self.assertIn("invalid 'when_parent_matches' regex",
+                          str(knowledge_assertions.validate_assertion(group)))
 
     def test_clean_entry_scores_beside_a_bad_one(self):
         clean = {"type": "must-contain-one-of", "patterns": ["x", "b"], "flags": "",
