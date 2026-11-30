@@ -1036,7 +1036,7 @@ for src in "${ALL_MD[@]}"; do
   # Skip skills/README.md and devops-agent/README.md (marker-generated, not docs pages)
   [[ "$src" == "skills/README.md" ]] && continue
   [[ "$src" == "devops-agent/README.md" ]] && continue
-  # Skip class reference copies in references/classes/ (the engine layout, design D:22): no duplicate page per member. Today's flat references/<class>-<file>.md copies are not matched; the first class join waits on that layout (hub REQUEST to the lead, P-500 Depends).
+  # Skip class reference copies under references/classes/: no duplicate page per member skill. Flat references/<class>-<file>.md copies are not matched.
   [[ "$src" == skills/*/references/classes/*.md ]] && continue
 
   out_file="$(compute_out_path "$src")"
