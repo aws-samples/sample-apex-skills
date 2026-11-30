@@ -34,7 +34,9 @@ def fake_runner(calls):
         (run_dir / "outputs").mkdir(parents=True, exist_ok=True)
         (run_dir / "transcript.md").write_text("t")
         done = {"type": "result", "total_cost_usd": 0.25, "result": "Pattern 2a"}
-        events = [ASKED, done, {"type": "system", "subtype": "init"}, done] if kw["elicitation"].turns else [done]
+        # as the runner records it: the canned answer sent, on the resumed turn's first event
+        resumed = {"type": "system", "subtype": "init", "elicitation_answer": answer_for(ASKED, kw["elicitation"])}
+        events = [ASKED, done, resumed, done] if kw["elicitation"].turns else [done]
         (run_dir / "events.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
         (run_dir / "timing.json").write_text(json.dumps(
             {"total_tokens": 10, "input_tokens": 4, "output_tokens": 6, "token_source": "modelUsage",
@@ -67,6 +69,13 @@ def fake_runner(calls):
 
 ASKED = {"type": "assistant", "message": {"content": [
     {"type": "tool_use", "id": "q1", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which region?"}]}}]}}
+
+
+def answer_for(asked, elicitation):
+    """The canned answer the runner would send to `asked` (elicitation.py match_answer)."""
+    sys.path.insert(0, str(drive_c1.SCRIPTS))
+    from elicitation import detect_pending_question, match_answer
+    return match_answer(detect_pending_question([asked]), elicitation.turns)
 
 
 class EvalCredentialError(RuntimeError):
@@ -343,7 +352,7 @@ def minted(left=3600, extra="", profile="cluster-ro"):
 class LiveSession(unittest.TestCase):
     """T7: the subject gets the minted cluster session, never the host's profile path."""
 
-    def run_t7(self, body=None, relative=False, between=None):
+    def run_t7(self, body=None, relative=False, between=None, mode=0o600, no_aws=False):
         seen, calls = [], []
         runner = fake_runner(calls)
         inner = runner.run_subject
@@ -356,8 +365,11 @@ class LiveSession(unittest.TestCase):
                 "PATH": extra["PATH"], "AWS_ACCESS_KEY_ID": "AKIAEVALROLE", "AWS_PROFILE": "host-admin",
                 "AWS_DEFAULT_PROFILE": "host-admin"}).stdout \
                 if shim.exists() else None
+            cred = shim.parent / "credentials"
             seen.append(SimpleNamespace(
                 kc=kc, text=kc.read_text(), mode=kc.stat().st_mode & 0o777, dir_mode=kc.parent.stat().st_mode & 0o777,
+                cred=cred, cred_text=cred.read_text() if cred.exists() else None,
+                cred_mode=cred.stat().st_mode & 0o777 if cred.exists() else None,
                 extra=dict(extra), shim=shim, shim_text=shim.read_text() if shim.exists() else None,
                 shim_mode=shim.stat().st_mode & 0o777 if shim.exists() else None,
                 bin_mode=shim.parent.stat().st_mode & 0o777 if shim.exists() else None, ran=ran))
@@ -374,23 +386,30 @@ class LiveSession(unittest.TestCase):
             # any aws the driver itself ran would land in this log
             log = Path(k) / "driver-aws.log"
             (fake / "aws").write_text(f'#!/bin/sh\necho "$*" >> {log}\n'
-                                      'echo "key=$AWS_ACCESS_KEY_ID profile=${AWS_PROFILE-unset} default=${AWS_DEFAULT_PROFILE-unset} '
-                                      'cfg=$AWS_CONFIG_FILE args=$*"\n')
+                                      'echo "key=${AWS_ACCESS_KEY_ID-unset} secret=${AWS_SECRET_ACCESS_KEY-unset} '
+                                      'token=${AWS_SESSION_TOKEN-unset} profile=${AWS_PROFILE-unset} '
+                                      'default=${AWS_DEFAULT_PROFILE-unset} cfg=$AWS_CONFIG_FILE '
+                                      'creds=$AWS_SHARED_CREDENTIALS_FILE args=$*"\n')
             (fake / "aws").chmod(0o700)
             path = f"{fake}{os.pathsep}{os.environ.get('PATH', '')}"
             creds = Path(k) / "minted"
             flags = ()
             if body is not None:
                 creds.write_text(body)
+                creds.chmod(mode)
                 flags = ("--cluster-credentials", creds.name if relative else str(creds))
             cwd = os.getcwd()
             os.chdir(k)   # a relative path, as an operator would type it
+            which = drive_c1.shutil.which
             try:
-                with mock.patch.dict(os.environ, {"PATH": path}):
-                    rc, _, recs, _ = paid(d, ["T7"], runner, "--kubeconfig", str(kc), *flags)
+                with mock.patch.dict(os.environ, {"PATH": path}), mock.patch.object(
+                        drive_c1.shutil, "which", side_effect=lambda n, *a, **kw: None if no_aws and n == "aws"
+                        else which(n, *a, **kw)):
+                    rc, err, recs, _ = paid(d, ["T7"], runner, "--kubeconfig", str(kc), *flags)
             finally:
                 os.chdir(cwd)
             driver_aws = log.read_text() if log.exists() else ""
+        self.err = err
         return rc, recs, seen, host_cfg, driver_aws
 
     def test_subject_gets_only_the_minted_session_in_its_kubeconfig_and_aws_shim(self):
@@ -409,8 +428,15 @@ class LiveSession(unittest.TestCase):
             self.assertEqual((s.shim_mode, s.bin_mode), (0o700, 0o700))
             for bad in (".aws", host_cfg, "cluster-ro", "minted"):
                 self.assertNotIn(bad, s.shim_text)
-            # the shim replaces the subject's eval-role keys and drops its profile, for aws only
-            self.assertEqual(s.ran.strip(), f"key=ASIATEST profile=unset default=unset cfg={os.devnull} args=eks list-clusters")
+            # no session value on the shim's command line: it sits in a 0600 file in the shim's dir
+            for bad in ("ASIATEST", "s3cret", "AWS_ACCESS_KEY_ID=", "AWS_SECRET_ACCESS_KEY=", "AWS_SESSION_TOKEN="):
+                self.assertNotIn(bad, s.shim_text)
+            self.assertEqual(s.cred_mode, 0o600)
+            for want in ("aws_access_key_id = ASIATEST", "aws_secret_access_key = s3cret", "aws_session_token = tok"):
+                self.assertIn(want, s.cred_text)
+            # the shim drops the subject's eval-role keys and profile and points aws at that file, for aws only
+            self.assertEqual(s.ran.strip(), f"key=unset secret=unset token=unset profile={drive_c1.SHIM_PROFILE} "
+                                            f"default=unset cfg={os.devnull} creds={s.cred} args=eks list-clusters")
             self.assertFalse(s.kc.parent.exists())   # removed when the run ended
         self.assertTrue(all(r["status"] == "ran" for r in recs))
         # the driver signs in nowhere: the only aws calls are the subject's, through the shim
@@ -466,6 +492,22 @@ class LiveSession(unittest.TestCase):
         rc, recs, seen, _, _ = self.run_t7(minted(), relative=True)
         self.assertEqual((rc, len(seen)), (0, 6))   # a relative path is read resolved
 
+    def test_cluster_credentials_open_to_group_or_other_is_refused(self):
+        for mode in (0o644, 0o640, 0o604):
+            rc, recs, seen, _, _ = self.run_t7(minted(), mode=mode)
+            self.assertEqual((rc, seen, recs), (2, [], []), oct(mode))   # refused before any run
+            self.assertIn("readable or writable by group or other", self.err)
+
+    def test_no_aws_on_path_reads_cannot_run_and_writes_no_shim(self):
+        made = []
+        mkdtemp = drive_c1.tempfile.mkdtemp
+        with mock.patch.object(drive_c1.tempfile, "mkdtemp",
+                               side_effect=lambda *a, **kw: made.append(kw.get("prefix")) or mkdtemp(*a, **kw)):
+            rc, recs, seen, _, _ = self.run_t7(minted(), no_aws=True)
+        self.assertEqual((rc, seen, len(recs)), (0, [], 6))
+        self.assertTrue(all(r["status"] == "cannot run" and "no aws on PATH" in r["reason"] for r in recs), recs[0])
+        self.assertNotIn("drive-c1-live-", made)   # no live dir, so no shim, was made
+
     def test_aws_exec_without_a_profile_is_passed_through(self):
         with tempfile.TemporaryDirectory() as k:
             kc = Path(k) / "kc"
@@ -512,9 +554,12 @@ class FailingPaths(unittest.TestCase):
         unmatched = {"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": "q2", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which pattern?"}]}}]}}
         # one turn; result events with no question (background agents finishing); a question never answered;
-        # a question no canned answer matches, then a later result
+        # a question no canned answer matches, then a later result; a matched question followed by a later
+        # turn that records no answer sent (a background turn), or another answer than the matched one
         for events in ([done], [done, {"type": "system", "subtype": "init"}, done] * 2, [done, ASKED, done],
-                       [{"type": "system", "subtype": "init"}, unmatched, done, done]):
+                       [{"type": "system", "subtype": "init"}, unmatched, done, done],
+                       [ASKED, done, {"type": "system", "subtype": "init"}, done],
+                       [ASKED, done, {"type": "system", "subtype": "init", "elicitation_answer": "us-east-9"}, done]):
             runner = fake_runner([])
             real = runner.run_subject
 
