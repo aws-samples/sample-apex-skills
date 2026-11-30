@@ -1035,6 +1035,8 @@ for src in "${ALL_MD[@]}"; do
   # Skip skills/README.md and devops-agent/README.md (marker-generated, not docs pages)
   [[ "$src" == "skills/README.md" ]] && continue
   [[ "$src" == "devops-agent/README.md" ]] && continue
+  # Skip class reference copies synced into member skills: no duplicate page per member
+  [[ "$src" == skills/*/references/classes/*.md ]] && continue
 
   out_file="$(compute_out_path "$src")"
   [[ -n "$out_file" ]] || continue
