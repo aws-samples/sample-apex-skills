@@ -7,7 +7,7 @@
 #
 # Inputs (sources of truth):
 #   skills/**/*.md        (except skills/README.md — marker-generated)
-#                         (and skills/*/references/classes/*.md: class reference copies, not pages)
+#                         (nor skills/*/references/classes/*.md: class reference copies, not pages)
 #   examples/**/*.md      (README.md → index.md wrappers)
 #   examples/**/*.html    (copied to static/)
 #   examples/**/*.png     (copied to static/)
