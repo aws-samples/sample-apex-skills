@@ -29,6 +29,16 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/script/stop-gate/stop_gate.py\" --mode block --id operator.stop-gate || exit 3"
+          }
+        ]
+      }
     ]
   }
 }

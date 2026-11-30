@@ -546,5 +546,54 @@ class ReconSchemaMatchesSkill(unittest.TestCase):
         self.assertTrue(self.schema["$id"].endswith(want))
 
 
+@NEEDS_DEPS
+class ClassYamlSchema(Tmp):
+    """classes/class.schema.json holds every class.yaml to the class language.
+
+    Three class.yaml files do not meet it yet; each case removes the one key
+    that breaks it and shows the rest passes, so a fix to that key flips its
+    case to 0."""
+    SCHEMA = os.path.join(ROOT, "classes", "class.schema.json")
+    CONFORMING = ("advisor", "guided", "operator", "platform", "router", "script", "service")
+    # class: (why it fails, the edit that makes it pass)
+    KNOWN = {
+        "apex-base": ("top-level evals record", lambda d: d.pop("evals")),
+        "steward": ("top-level generators, hand_kept and add_a_skill",
+                    lambda d: [d.pop(k) for k in ("generators", "hand_kept", "add_a_skill")]),
+        "service-eks": ("a check with status exists and no run",
+                        lambda d: d.__setitem__("checks", [c for c in d["checks"]
+                                                           if c.get("status") != "exists" or "run" in c])),
+    }
+
+    def path(self, cls):
+        return os.path.join(ROOT, "classes", cls, "class.yaml")
+
+    def rc(self, path):
+        with open(os.devnull, "w") as out:
+            return schema_check.check_files(self.SCHEMA, [path], out=out)
+
+    def test_every_class_is_covered(self):
+        on_disk = sorted(os.path.basename(os.path.dirname(p)) for p in
+                         (os.path.join(ROOT, "classes", c, "class.yaml") for c in os.listdir(os.path.join(ROOT, "classes")))
+                         if os.path.isfile(p))
+        self.assertEqual(on_disk, sorted(self.CONFORMING + tuple(self.KNOWN)))
+
+    def test_conforming_classes_pass(self):
+        for cls in self.CONFORMING:
+            self.assertEqual(self.rc(self.path(cls)), 0, cls)
+
+    def test_known_gaps_fail_on_their_key(self):
+        for cls, (why, fix) in self.KNOWN.items():
+            self.assertEqual(self.rc(self.path(cls)), 1, f"{cls}: {why}")
+            doc = schema_check.load(self.path(cls))
+            fix(doc)
+            self.assertEqual(self.rc(self.write(f"{cls}.yaml", yaml.safe_dump(doc))), 0, f"{cls} without {why}")
+
+    def test_broken_copy_fails(self):
+        doc = schema_check.load(self.path("operator"))
+        del doc["name"]
+        self.assertEqual(self.rc(self.write("operator.yaml", yaml.safe_dump(doc))), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

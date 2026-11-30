@@ -33,6 +33,16 @@
         "command": "python3 \"__APEX_HOOKS_DIR__/operator/mutation-guard/mutation_guard.py\" --mode ask"
       },
       "enabled": false
+    },
+    {
+      "name": "operator.stop-gate",
+      "description": "generated from classes/operator/class.yaml, do not edit",
+      "trigger": "Stop",
+      "action": {
+        "type": "command",
+        "command": "python3 \"__APEX_HOOKS_DIR__/script/stop-gate/stop_gate.py\" --mode block || exit 3"
+      },
+      "enabled": false
     }
   ]
 }

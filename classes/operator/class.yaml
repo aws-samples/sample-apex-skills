@@ -16,7 +16,15 @@ checks:
     what: "The declared checks run on fixture artifacts in CI"
     status: planned
 
-# Opt-in PreToolUse hooks; the fields are described in apex-base/class.yaml.
+# Opt-in hooks: two PreToolUse entries and one Stop entry; the fields are
+# described in apex-base/class.yaml. The switch rule as it stands: each
+# entry's switch is a plugin userConfig boolean keyed by its `id` with every
+# . and - as _ (operator_confirm_before_change, operator_stop_gate), off by
+# default, exported as CLAUDE_PLUGIN_OPTION_<KEY>, uppercased. The script
+# reads it: absent, off; true or false in any case; false, no decision; any
+# other value blocks the call (the Stop gate ends the turn). On Codex the user
+# sets it in the environment Codex starts with; Kiro reads the entry's own
+# `enabled`. `title` and `description` name the switch.
 # Codex parses an ask but fails open on it, and Kiro documents one only for
 # Kiro CLI 3.4.0 or later; the script prints neither an ask, so on both an
 # ask-mode hook blocks.
@@ -27,7 +35,17 @@ hooks:
     script: hooks/mutation-guard/mutation_guard.py
     mode: ask
     enabled: false
+    title: "Mutation guard, ask"
+    description: "Ask before a cloud or cluster write"
     matchers:
       claude-code: "^(Bash|use_aws|mcp__.*)$"
       codex: "^(Bash|use_aws|mcp__.*)$"
       kiro: "^(execute_bash|execute_pwsh|run_command|use_aws|mcp_.*)$"
+  - id: operator.stop-gate
+    what: "Before a turn ends, re-run the skill's own output or artifact checks on the files its check run named (script.output-schema, operator.artifact-checks)"
+    event: Stop
+    script: "../script/hooks/stop-gate/stop_gate.py"
+    mode: block
+    enabled: false
+    title: "Stop gate"
+    description: "Before a turn ends, re-run the check command a skill's own check run recorded, on the files it named"

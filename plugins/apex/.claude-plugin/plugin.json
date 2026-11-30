@@ -26,6 +26,12 @@
       "title": "Mutation guard, block (advisor.no-side-effects)",
       "description": "Block every cloud or cluster write",
       "default": false
+    },
+    "operator_stop_gate": {
+      "type": "boolean",
+      "title": "Stop gate (operator.stop-gate)",
+      "description": "Before a turn ends, re-run the check command a skill's own check run recorded, on the files it named",
+      "default": false
     }
   }
 }

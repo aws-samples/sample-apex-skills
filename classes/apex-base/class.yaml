@@ -105,6 +105,8 @@ hooks:
     script: hooks/secret-deny/secret_deny.py
     mode: block
     enabled: false
+    title: "Secret deny"
+    description: "Block Kubernetes Secret reads through kubectl, helm and the EKS MCP Server"
     matchers:
       claude-code: "^(Bash|mcp__.*)$"
       codex: "^(Bash|mcp__.*)$"

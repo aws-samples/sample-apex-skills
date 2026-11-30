@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "classes/class.schema.json",
+  "title": "APEX class.yaml",
+  "description": "The keys a classes/<name>/class.yaml may hold. Unknown keys are refused, at the top level and inside every entry. Checked by misc/tests/test_class_validators.py through classes/apex-base/scripts/schema_check.py.",
+  "type": "object",
+  "required": ["name", "parents"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "description": "The class name; equals the folder name.",
+      "type": "string",
+      "minLength": 1
+    },
+    "parents": {
+      "description": "Parent class names, each a folder under classes/; [] for the root class.",
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "checks": {
+      "description": "Deterministic checks the check runner runs on every member.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/check"}
+    },
+    "hooks": {
+      "description": "Hook entries the class sync writes into the plugin.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/hook"}
+    },
+    "data": {
+      "description": "Class facts that tools other than the class sync read; the sync checks only that it is a mapping.",
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "token": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*$"
+    },
+    "check": {
+      "type": "object",
+      "required": ["id", "what", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "what": {"type": "string", "minLength": 1},
+        "status": {"enum": ["exists", "planned"]},
+        "run": {"type": "string", "minLength": 1},
+        "each": {"type": "string", "minLength": 1},
+        "expect": {"enum": ["exit-0", "exit-1"]},
+        "timeout": {"type": "number", "exclusiveMinimum": 0, "maximum": 3600}
+      },
+      "if": {"properties": {"status": {"const": "exists"}}},
+      "then": {"required": ["run"]},
+      "else": {"not": {"required": ["run"]}}
+    },
+    "hook": {
+      "type": "object",
+      "required": ["id", "event", "mode", "script", "enabled", "title", "description"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/token"},
+        "event": {"$ref": "#/$defs/token"},
+        "mode": {"$ref": "#/$defs/token"},
+        "script": {
+          "type": "string",
+          "pattern": "^(\\.\\./[A-Za-z0-9_][A-Za-z0-9._-]*/)?hooks/[A-Za-z0-9_][A-Za-z0-9._-]*/[A-Za-z0-9_][A-Za-z0-9._-]*\\.py$"
+        },
+        "enabled": {"type": "boolean"},
+        "matchers": {
+          "type": "object",
+          "required": ["claude-code", "codex", "kiro"],
+          "additionalProperties": false,
+          "properties": {
+            "claude-code": {"type": "string"},
+            "codex": {"type": "string"},
+            "kiro": {"type": "string"}
+          }
+        },
+        "title": {"type": "string", "minLength": 1},
+        "description": {"type": "string", "minLength": 1},
+        "kiro_timeout": {"type": "integer", "minimum": 30},
+        "what": {"type": "string"}
+      },
+      "if": {"properties": {"event": {"const": "Stop"}}, "required": ["event"]},
+      "else": {"required": ["matchers"]}
+    }
+  }
+}
