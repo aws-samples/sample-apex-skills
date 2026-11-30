@@ -1,7 +1,8 @@
 # misc/evals/Makefile — drives skill-creator eval machinery for all maintained skills.
 #
 # All module-mode scripts require cwd = misc/evals/scripts/skill_creator/ (scripts/ is a Python
-# package with an empty __init__.py, so `python3 -m scripts.<name>` is mandatory).
+# package with an empty __init__.py, so `python3 -m scripts.<name>` is mandatory), except
+# report-% (orphaned), which runs from skills/skill-creator/.
 # Recipes `cd` into that directory before invoking Python, and pass eval-set / output
 # paths as absolute paths ($(EVALS_ROOT)/…) so the cwd change is invisible to callers.
 #

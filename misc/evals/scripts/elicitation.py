@@ -60,7 +60,9 @@ class ElicitationConfig:
 _FENCED = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", re.MULTILINE | re.DOTALL)
 _INLINE_OR_URL = re.compile(r"`[^`\n]*`|https?://\S*[^\s?.,)>]")
 _CLOSING_OFFER = re.compile(r"^(want me to|would you like me to|do you want me to)\b", re.IGNORECASE)
-_QUESTION_SENTENCE = re.compile(r"[^.?!\n]*\?")
+# A sentence ends at "?" or "!" and whitespace, at "." and whitespace before a
+# capital, or at a line end, so "main.tf", "1.31" and "e.g. tags" stay inside.
+_SENTENCE_END = re.compile(r"(?<=[?!])\s+|(?<=\.)\s+(?=[A-Z])|\n")
 
 
 def detect_pending_question(events: list[dict]) -> str | None:
@@ -83,7 +85,13 @@ def detect_pending_question(events: list[dict]) -> str | None:
     with no " or ") is not read as a question, so a real question phrased as
     an offer with no choice in it is missed, and so is a real question that
     comes before a closing offer in the same paragraph ("Which region? Want
-    me to use defaults?"). The heuristic also misses a question on a fence's
+    me to use defaults?"). The last question is the last sentence holding a
+    "?": a sentence ends at "?" or "!" and whitespace, at "." and whitespace
+    before a capital, or at a line end, and leading "*", "_", "-" or ">" is
+    skipped. So an offer after a lead-in ("Great, would you like me to deploy
+    it?") or wrapped over two lines is read as a question, and since the
+    " or " test is case-sensitive and needs a space each side, an offer with
+    "OR" or "(or" in it is still read as an offer. The heuristic also misses a question on a fence's
     closing line ("``` and which region?"), and a fence of 4 or more
     backticks is closed early by an inner ``` line, so a "?" in the rest of
     that block counts.
@@ -108,7 +116,8 @@ def detect_pending_question(events: list[dict]) -> str | None:
                 bare = _INLINE_OR_URL.sub("", last)
                 if "?" not in bare:
                     return None
-                final_q = _QUESTION_SENTENCE.findall(bare)[-1].strip()
+                final_q = [s for s in _SENTENCE_END.split(bare) if "?" in s][-1]
+                final_q = final_q.lstrip("*_-> \t")
                 if _CLOSING_OFFER.match(final_q) and " or " not in final_q:
                     return None
                 return last

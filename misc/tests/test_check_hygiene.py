@@ -25,8 +25,7 @@ class CheckHygienePlaceholders(unittest.TestCase):
         root = Path(self._tmp.name)
         shutil.copytree(REPO / "misc" / "evals" / "scripts", root / "misc" / "evals" / "scripts")
         shutil.copytree(REPO / "misc" / "evals" / SKILL, root / "misc" / "evals" / SKILL)
-        for skill in (SKILL, "skill-creator"):
-            shutil.copytree(REPO / "skills" / skill, root / "skills" / skill)
+        shutil.copytree(REPO / "skills" / SKILL, root / "skills" / SKILL)
         self.root = root
         self.evals = root / "misc" / "evals" / SKILL
 
@@ -151,6 +150,23 @@ class CheckHygienePlaceholders(unittest.TestCase):
         readme.write_text(text.replace(old, "negative 9 ("))
         res = self.run_check()
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("negative indices (1-indexed): [21]", res.stdout)
+
+    def test_run_all_evals_reports_unattributed_negative_one_indexed(self):
+        """run_all_evals prints the same warning as hygiene, with the same number."""
+        readme = self.evals / "README.md"
+        readme.write_text(readme.read_text().replace("negatives 9, 21 (", "negative 9 ("))
+        code = (
+            "import run_all_evals as r; "
+            f"print(r.process_skill({SKILL!r}, model_flag=None, runs_flag=None, "
+            "workers_flag=None, skip_triggering=True, resolved_model='', "
+            "resolved_provider='', resolved_runs=1)['hygiene'].warnings)"
+        )
+        res = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
+            cwd=self.root / "misc" / "evals" / "scripts",
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("negative indices (1-indexed): [21]", res.stdout)
 
 

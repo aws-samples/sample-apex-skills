@@ -168,6 +168,7 @@ make task-all-parallel      # all skills in parallel
 Each skill has a `.skilleval.yaml` config that defines weight distribution across layers:
 
 ```yaml
+skill_name: <skill>
 weights:
   triggering: 0.20
   process: 0.15
@@ -318,7 +319,7 @@ AWS caps a role-chained session at one hour, so a subject or grader timeout plus
 
 ## Adding evals for a new skill
 
-Contributors write the eval set to at least the hygiene floor: `triggering.json` with at least 8 positives and 8 negatives, `evals.json` with at least 2 task prompts and at least 3 expectations each, and the set's `README.md`, with no `<REPLACE` marker left. Hygiene also checks the README's SIBLING_MAP bullets, `quick_validate`, and the `evals.json` `skill_name` and duplicate ids; `make init-evals-finalize SKILL=<name>` runs every check, as the stricter per-skill form of the hygiene CI runs. Maintainers run the full eval suite after merge. The merge gate (see "Merge gate") runs only by hand, before merge: on the maintainer's host, or through the dispatch-only `eval-gate` job in `.github/workflows/evals.yml`, which needs the eval secrets.
+Contributors write the eval set to at least the hygiene floor: `triggering.json` with at least 8 positives and 8 negatives, `evals.json` with at least 2 task prompts and at least 3 expectations each, `.skilleval.yaml` with `skill_name` and `weights`, and the set's `README.md`, with no `<REPLACE` marker left. Hygiene also checks the README's SIBLING_MAP bullets, `quick_validate`, a mismatched `evals.json` `skill_name` and duplicate ids; `make init-evals-finalize SKILL=<name>` runs every check, as the stricter per-skill form of the hygiene CI runs. Maintainers run the full eval suite after merge. The merge gate (see "Merge gate") runs only by hand, before merge: on the maintainer's host, or through the dispatch-only `eval-gate` job in `.github/workflows/evals.yml`, which needs the eval secrets.
 
 ### Steps
 
