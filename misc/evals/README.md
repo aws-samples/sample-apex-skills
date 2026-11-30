@@ -169,13 +169,15 @@ Each skill has a `.skilleval.yaml` config that defines weight distribution acros
 
 ```yaml
 weights:
-  triggering: 20
-  process: 15
-  artifact: 25
-  knowledge: 25
-  quality: 15
+  triggering: 0.20
+  process: 0.15
+  artifact: 0.25
+  knowledge: 0.25
+  quality: 0.15
 timeout: 1800
 ```
+
+The weights sum to 1.0; hygiene fails a set whose weights are more than 0.01 off.
 
 Skills without artifacts (advisory skills) redistribute that weight to knowledge + quality.
 
@@ -316,7 +318,7 @@ AWS caps a role-chained session at one hour, so a subject or grader timeout plus
 
 ## Adding evals for a new skill
 
-Contributors only need to author `triggering.json`. Maintainers run the full eval suite after merge. The merge gate (see "Merge gate") runs only by hand, before merge: on the maintainer's host, or through the dispatch-only `eval-gate` job in `.github/workflows/evals.yml`, which needs the eval secrets.
+Contributors write the eval set to at least the hygiene floor: `triggering.json` with at least 8 positives and 8 negatives, `evals.json` with at least 2 task prompts and at least 3 expectations each, and the set's `README.md`, with no `<REPLACE` marker left. Hygiene also checks the README's SIBLING_MAP bullets, `quick_validate`, and the `evals.json` `skill_name` and duplicate ids; `make init-evals-finalize SKILL=<name>` runs every check, as the stricter per-skill form of the hygiene CI runs. Maintainers run the full eval suite after merge. The merge gate (see "Merge gate") runs only by hand, before merge: on the maintainer's host, or through the dispatch-only `eval-gate` job in `.github/workflows/evals.yml`, which needs the eval secrets.
 
 ### Steps
 
@@ -326,7 +328,13 @@ make init-evals SKILL=<name>                    # scaffold from _template/
 make init-evals SKILL=<name> SIBLINGS="a,b,c"   # with sibling placeholders
 ```
 
-Fill in `triggering.json` — expand to ≥16 prompts (≥8 positives, ≥8 negatives).
+Fill in `triggering.json`: expand to ≥16 prompts (≥8 positives, ≥8 negatives).
+
+Fill in `evals.json`: at least 2 task prompts with at least 3 expectations each.
+
+Fill in the set's `README.md`: replace every `<REPLACE...>` placeholder and update the SIBLING_MAP bullets.
+
+Run `make init-evals-finalize SKILL=<name>` before you open the PR.
 
 Update neighbours when the new skill is a sibling:
 
