@@ -159,7 +159,7 @@ Phase 5 design is sound. `.skilleval.yaml` takes an `eval_set_hash` field (skill
 | ID | Layer | Change |
 |----|-------|--------|
 | P3-1 | Knowledge | group/weight/when_parent_matches hierarchy (done) |
-| P2-1 | Artifact | `hcl-attribute-check`, parsed HCL with a regex fallback (done in code; python-hcl2 is not installed, so the regex fallback runs) |
+| P2-1 | Artifact | `hcl-attribute-check`, parsed HCL with a regex fallback (done in code; nothing in the repo installs python-hcl2, so the regex fallback runs) |
 | P4-1 | Regression | eval-set content hash in the baseline schema (done) |
 | P4-2 | Regression | per-eval-case delta in the regression report (done) |
 | P1-1 | Process | `tool-args-schema` assertion type (done) |
