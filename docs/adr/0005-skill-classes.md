@@ -1,11 +1,11 @@
 # ADR 0005: Skills share through build-time classes
 
 - **Status**: Accepted
-- **Date**: 2026-11-16
+- **Date**: 2026-11-16 (amended 2026-11-27)
 
 ## Context
 
-Apart from a few skills that point into another skill's files (eks-operation-review into apex's runbooks, ecs-modernize into terraform-skill, and others), nothing is shared between our skills today: no shared folders, no symlinks, no check that compares copies. Rules every skill should follow, such as "use MCP, fall back to the CLI", are written separately in the router, `rules/AGENTS.md` and several skills, in different words. The same tool lives as several copies that drift apart: there are four `tools/report_to_html.py` files, in ecs-operation-review, eks-cost-intelligence, eks-ingress-migration and eks-operation-review. A fix to one rule has to land in every copy by hand.
+Apart from a few skills that point into another skill's files (eks-operation-review into apex's runbooks, ecs-modernize into terraform-skill, and others), nothing is shared between our skills today: no shared folders, no symlinks, no check that compares copies. Rules every skill should follow, such as "use MCP, fall back to the CLI", are written separately in the router, `rules/AGENTS.md` (since removed) and several skills, in different words. The same tool lives as several copies that drift apart: there are four `tools/report_to_html.py` files, in ecs-operation-review, eks-cost-intelligence, eks-ingress-migration and eks-operation-review. A fix to one rule has to land in every copy by hand.
 
 The next major version wants one source of truth: change one place and it changes everywhere, and a skill copied out alone still keeps its rules and tools.
 
@@ -36,9 +36,9 @@ Earlier documents answered one of two questions and left the other open: when th
 - One rule or tool is written once and reaches every member skill in one pull request, with CI proving every copy matches.
 - A skill copied out alone keeps its domain knowledge, its class rules and its tools. It loses only routing, runbooks and hand-offs ([ADR 0003](0003-standalone-skills-are-a-weaker-tradeoff.md) accepts the runbook loss), and any hook installed outside the skill folder.
 - A class change shows one diff per member skill, so class pull requests are large.
-- Every sentence moved into a class is copied into every member, so classes stay small, and a class that turns out to share nothing is not built.
+- Every sentence moved into a class is copied into every member, so classes stay small. A class with no rules of its own is kept for now, and is looked at again if it still has none once every skill has joined a class.
 - A class check proves a rule's text landed, not that the skill obeys it. Rules such as read-only and no Secret reads also need evals.
 - A copy a customer took earlier does not update itself; its header names the class file to compare against.
 - Vendor sync scripts replace a vendored skill's folder on each pull, so for an owner who accepts, the class files are written by the sync, after the pull.
-- `rules/AGENTS.md` goes once its rules are in the base class, and [ADR 0001](0001-runbooks-live-in-apex.md) is revisited as the runbooks are absorbed into the classes and the skills.
+- [ADR 0001](0001-runbooks-live-in-apex.md) is superseded by [ADR 0007](0007-runbooks-absorbed-into-classes.md).
 - The wider reasoning is in the [skill design notes](../design/skill-design.md#classes).

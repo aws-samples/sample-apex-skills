@@ -1,6 +1,6 @@
 # APEX skill design
 
-> Status: working notes, started 2026-10-23, revised 2026-11-16. This describes the target design for the next major version of APEX. Parts of it are decided (see the [ADRs](../adr/README.md)); parts are still open and marked as such. Where the repo works differently today, we say so.
+> Status: working notes, started 2026-10-23, revised 2026-11-30. This describes the target design for the next major version of APEX. Parts of it are decided (see the [ADRs](../adr/README.md)); parts are still open and marked as such. Where the repo works differently today, we say so.
 
 This document is about how we design skills: how they fit together, how the lifecycle of a platform shapes them, and where the customizable parts live. We are starting simple. Over time it will grow to cover how we test and evaluate skills and the harness around them.
 
@@ -160,9 +160,11 @@ The mechanism has four rules:
 3. **Small inline part.** Only short must-load rules go inline in SKILL.md, in one marker block; the rest are copied references with flat names (`references/<class>-<file>.md`), so repeated class text does not bloat each skill.
 4. **No path into another skill.** A skill names another skill, never its folder, so a lone copy never reaches for a file it does not have.
 
+Customization is a key attribute of the class to skill setup, designed but not built yet: the base class stays the same, and each child class, then the skill, customizes a little more through one standard method (Helm's values.yaml is the example, not the spec), such as what the skill reports. Only marked parts of copied references take values; rules are copied as written for now, and looked at again if, as concrete examples come in, that gets in the way.
+
 ### The classes
 
-Every class in the tree is a folder, except Agent skill, which is the specification itself. Platform is a layer for what Advisor and Operator share. A class that turns out to share nothing is not built.
+Every class in the tree is a folder, except Agent skill, which is the specification itself. Platform is a layer for what Advisor and Operator share. A class with no rules of its own is kept for now, and is looked at again if it still has none once every skill has joined a class.
 
 | Class | Folder | Holds |
 |---|---|---|
@@ -170,7 +172,7 @@ Every class in the tree is a folder, except Agent skill, which is the specificat
 | APEX Skills | `classes/apex-base/` | Base rules shared by all: use AWS MCP where possible and fall back to the CLI (as of 2026-11, the AWS MCP Server has no FIPS endpoints, so FIPS-bound work keeps the CLI), read-only unless the user confirms, no reading Secrets, one way to ask questions, typed inputs and outputs, the three trust rules below, thin descriptions, dated sources, harness notes, no path into another skill |
 | Steward | `classes/steward/` | Skills that maintain the repo, such as update-docs and apex-new-skill: the repo generators and their `--check` modes, the add-a-skill steps and the class sync |
 | Service | `classes/service/`, `classes/service-eks/`, `classes/service-ecs/` | Service tools, such as kubectl context handling and an EKS preflight (an endpoint check, `--context` on every read, no kubeconfig entry of its own, `kubectl auth can-i`), and the EKS MCP choice with its fallback; every EKS skill inherits EKS best-practice rules from this class. service-ecs is built in step 5 |
-| Router | `classes/router/` | Routing, hand-offs and next-skill suggestions; `apex` is its member |
+| Router | `classes/router/` | Routing, hand-offs and next-skill suggestions; `apex` is to join it |
 | Platform | `classes/platform/` | What Advisor and Operator share |
 | Advisor / Knowledge | `classes/advisor/` | No side effects |
 | Operator / Solutions | `classes/operator/` | Does a task, with confirmation before any change. Typed input and checked output: a skill that produces an artifact declares the artifact's checks, and the artifact must pass them |
@@ -191,7 +193,7 @@ Three rules, in the base class:
 2. Nothing a skill outputs is trusted until it validates against its declared type.
 3. Every rule is enforced at the strongest layer the harness offers, with the written rule as the floor.
 
-The layers, from weakest to strongest: the rule in the marker block (every harness, and every lone copy), a validator script that checks output against its schema, an opt-in hook where the harness supports one, and evals such as an injection case. A hook is a guardrail, not a guarantee: a user can turn it off, so every hook backs a rule the skill already states. Which hooks ship, and how, is decided by testing on each harness in step 3.
+The layers, from weakest to strongest: the rule in the marker block (every harness, and every lone copy), a validator script that checks output against its schema, an opt-in hook where the harness supports one, and evals such as an injection case. A hook is a guardrail, not a guarantee: a user can turn it off, so every hook backs a rule the skill already states. Hooks ship in one plugin for Claude Code and Codex, plus a hook file for Kiro; the Kiro IDE is not covered, and the shipped hooks have not yet run on any harness: a block was tested only on the Kiro CLI, and on Claude Code the plugin route rests on its documentation.
 
 ### Skills held by outside owners
 
