@@ -99,6 +99,8 @@ class KnowledgeAssertionResults:
         return d
 
 
+# "flags" defaults to "i" (case-insensitive); a flags value without "i" is case-sensitive.
+# Every pattern runs through re.search, unanchored: it can match anywhere in the text.
 def _get_flags(assertion: dict) -> int:
     flags = 0
     flag_str = assertion.get("flags", "i")
@@ -216,6 +218,16 @@ _EVALUATORS = {
 }
 
 
+def _pattern_error(patterns: list, assertion: dict) -> str | None:
+    """Return why a pattern cannot run through re.search, else None."""
+    for pattern in patterns:
+        try:
+            re.compile(pattern, _get_flags(assertion))
+        except (re.error, TypeError, OverflowError) as e:
+            return f"invalid pattern {pattern!r}: {e}"
+    return None
+
+
 def validate_assertion(assertion: dict) -> str | None:
     """Return an error message if the assertion is malformed, else None.
 
@@ -236,6 +248,10 @@ def validate_assertion(assertion: dict) -> str | None:
     if atype == "must-contain-one-of":
         if not assertion.get("patterns") or not isinstance(assertion.get("patterns"), list):
             return f"Missing or invalid 'patterns' field on {atype} assertion"
+    patterns = assertion["patterns"] if atype == "must-contain-one-of" else [assertion["pattern"]]
+    err = _pattern_error(patterns, assertion)
+    if err:
+        return f"Invalid pattern on {atype} assertion: {err}"
 
     # Validate optional weight field
     weight = assertion.get("weight")
