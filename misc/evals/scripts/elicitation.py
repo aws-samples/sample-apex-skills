@@ -268,8 +268,7 @@ def run_multiturn_subject(
         if events:
             # Record the injected answer in events.jsonl, on the resumed turn's
             # first event. transcript.md shows it
-            # (run_task_evals.format_transcript); drive_c1's T5 check does
-            # not use it.
+            # (run_task_evals.format_transcript).
             events[0]["elicitation_answer"] = answer
         all_events.extend(events)
 
