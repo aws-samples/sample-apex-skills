@@ -1,7 +1,7 @@
 # ADR 0005: Skills share through build-time classes
 
 - **Status**: Accepted
-- **Date**: 2026-11-16 (amended 2026-11-30)
+- **Date**: 2026-11-16 (amended 2026-11-27)
 
 ## Context
 

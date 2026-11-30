@@ -160,7 +160,7 @@ The mechanism has four rules:
 3. **Small inline part.** Only short must-load rules go inline in SKILL.md, in one marker block; the rest are copied references with flat names (`references/<class>-<file>.md`), so repeated class text does not bloat each skill.
 4. **No path into another skill.** A skill names another skill, never its folder, so a lone copy never reaches for a file it does not have.
 
-Customisation is a key attribute of the class to skill setup, designed but not built yet: the base class stays the same, and each child class, then the skill, customises a little more through one standard method (Helm's values.yaml is the example, not the spec), such as what the skill reports. Only marked parts of copied references take values; rules are copied as written.
+Customization is a key attribute of the class to skill setup, designed but not built yet: the base class stays the same, and each child class, then the skill, customizes a little more through one standard method (Helm's values.yaml is the example, not the spec), such as what the skill reports. Only marked parts of copied references take values; rules are copied as written, for now.
 
 ### The classes
 
