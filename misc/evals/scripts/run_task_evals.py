@@ -112,8 +112,8 @@ EVALS_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = EVALS_ROOT.parent.parent
 HISTORY_DIR = EVALS_ROOT / "history"
 HISTORY_CAP = 50
-GRADER_MD = REPO_ROOT / "skills" / "skill-creator" / "agents" / "grader.md"
-SC_DIR = REPO_ROOT / "skills" / "skill-creator"
+GRADER_MD = EVALS_ROOT / "scripts" / "skill_creator" / "agents" / "grader.md"
+SC_DIR = EVALS_ROOT / "scripts" / "skill_creator"
 CLASSES_ROOT = REPO_ROOT / "classes"
 # Run folders for a target with no misc/evals/<run key>/ folder of its own.
 # misc/evals/workspace is left out of discover_skills and the Makefile's
@@ -1299,12 +1299,11 @@ def changed_paths(base: str) -> list[str]:
     return [p for p in r.stdout.decode().split("\0") if p]
 
 
-# The gate's own files (its scripts, the Makefile, the grader spec, the
-# skill-creator scripts it runs, and the class-membership readers its target
-# list is built with): a change to one can change any run key's result, so it
-# gates every run key.
+# The gate's own files (its scripts, the Makefile, and the class-membership
+# readers its target list is built with; the grader spec and the skill-creator
+# scripts it runs are copies under misc/evals/scripts/skill_creator/): a change
+# to one can change any run key's result, so it gates every run key.
 GATE_PATHS = ("misc/evals/scripts", "misc/evals/Makefile",
-              "skills/skill-creator/agents/grader.md", "skills/skill-creator/scripts",
               "classes/steward/scripts/run_checks.py", "misc/safe_frontmatter.py")
 
 

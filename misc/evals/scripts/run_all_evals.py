@@ -91,7 +91,7 @@ def hygiene_check(skill: str) -> Hygiene:
     skill_path = REPO_ROOT / "skills" / skill
     triggering_path = EVALS_ROOT / skill / "triggering.json"
     evals_path = EVALS_ROOT / skill / "evals.json"
-    sc_scripts = REPO_ROOT / "skills" / "skill-creator" / "scripts"
+    sc_scripts = EVALS_ROOT / "scripts" / "skill_creator" / "scripts"
 
     # A — quick_validate for frontmatter / 64-char name / 1024-char description.
     res = subprocess.run(

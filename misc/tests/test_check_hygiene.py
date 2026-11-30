@@ -142,6 +142,17 @@ class CheckHygienePlaceholders(unittest.TestCase):
         self.set_knowledge([self.FLAT, dict(self.FLAT, type="must-match")])
         self.assert_knowledge_fails("Unknown assertion type: 'must-match'")
 
+    def test_unattributed_negative_is_reported_one_indexed(self):
+        """The sibling map numbers negatives 1-indexed; the warning must too."""
+        readme = self.evals / "README.md"
+        text = readme.read_text()
+        old = "negatives 9, 21 ("
+        self.assertEqual(text.count(old), 1)
+        readme.write_text(text.replace(old, "negative 9 ("))
+        res = self.run_check()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("negative indices (1-indexed): [21]", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
