@@ -36,9 +36,9 @@ Earlier documents answered one of two questions and left the other open: when th
 - One rule or tool is written once and reaches every member skill in one pull request, with CI proving every copy matches.
 - A skill copied out alone keeps its domain knowledge, its class rules and its tools. It loses only routing, runbooks and hand-offs ([ADR 0003](0003-standalone-skills-are-a-weaker-tradeoff.md) accepts the runbook loss), and any hook installed outside the skill folder.
 - A class change shows one diff per member skill, so class pull requests are large.
-- Every sentence moved into a class is copied into every member, so classes stay small, and a class that turns out to share nothing is not built.
+- Every sentence moved into a class is copied into every member, so classes stay small. A class with no rules of its own is kept as a parent, and is looked at again once every skill has joined a class.
 - A class check proves a rule's text landed, not that the skill obeys it. Rules such as read-only and no Secret reads also need evals.
 - A copy a customer took earlier does not update itself; its header names the class file to compare against.
 - Vendor sync scripts replace a vendored skill's folder on each pull, so for an owner who accepts, the class files are written by the sync, after the pull.
-- `rules/AGENTS.md` goes once its rules are in the base class, and [ADR 0001](0001-runbooks-live-in-apex.md) is revisited as the runbooks are absorbed into the classes and the skills.
+- [ADR 0001](0001-runbooks-live-in-apex.md) is superseded by [ADR 0007](0007-runbooks-absorbed-into-classes.md).
 - The wider reasoning is in the [skill design notes](../design/skill-design.md#classes).
