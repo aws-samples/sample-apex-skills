@@ -1,4 +1,4 @@
-# Advisor / Knowledge: skills that advise and ship nothing that runs.
+# Advisor / Knowledge: skills that advise and ship no runnable of their own.
 # Built because its four members (eks-best-practices, eks-genai,
 # eks-platform-engineering, ecs-genai) share that: they ship no tools/ or
 # scripts/ of their own (a script a parent class copies in does not count),

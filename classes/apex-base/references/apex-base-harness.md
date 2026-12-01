@@ -34,7 +34,7 @@ When the harness has no subagent (Agent) tool, run the steps inline, one after a
 
 ## Hooks by harness
 
-APEX ships three opt-in PreToolUse guard hooks, each off until you flip its switch. This table says which of them block, ask or warn in each harness, and which switch turns each one on.
+APEX ships three opt-in PreToolUse guard hooks and one Stop gate, each off until you flip its switch. This table says which of the three guard hooks block, ask or warn in each harness, and which switch turns each one on.
 
 <!-- APEX_HOOKS_START -->
 | Harness | Hook | Blocks, asks or warns | Switch to flip |
@@ -51,6 +51,6 @@ APEX ships three opt-in PreToolUse guard hooks, each off until you flip its swit
 | AWS DevOps Agent | none | No hook surface: the rules hold as written, beside the service's own guards. | None. |
 <!-- APEX_HOOKS_END -->
 
-The Stop gate `operator.stop-gate` ships off; no test covers it yet.
+The Stop gate `operator.stop-gate` ships off; no harness test has run it yet.
 
 Source: Security's harness tests, run on 2026-11-17 on Kiro CLI 3.4.0 (headless), Codex CLI 0.163.0 and Claude Code 2.1.326 with test hooks, not the shipped ones; the switches are read from the plugin's `plugin.json`, the Kiro hook file and the installer's README.

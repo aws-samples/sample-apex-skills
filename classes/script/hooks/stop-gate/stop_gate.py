@@ -424,7 +424,8 @@ def report(failed):
     lines, size = [], 0
     for n, (rec, verdict, detail) in enumerate(failed):
         what = "no verdict (counts as a fail)" if verdict == "none" else "fail"
-        files = ", ".join(repr(f) for f in rec.get("files") or []) or "?"
+        files = rec.get("files")
+        files = ", ".join(repr(f) for f in files) if isinstance(files, list) and files else "?"
         part = f"- {os.path.basename(str(rec.get('tool')))!r} on {files} (skill {rec.get('skill_dir')!r}): {what}"
         if detail:
             part += "\n" + wrap(detail).rstrip("\n")

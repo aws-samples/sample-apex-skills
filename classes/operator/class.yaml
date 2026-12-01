@@ -48,4 +48,4 @@ hooks:
     mode: block
     enabled: false
     title: "Stop gate"
-    description: "Before a turn ends, re-run the check command a skill's own check run recorded, on the files it named"
+    description: "Before a turn ends, re-run the check command a skill's own check run recorded, on the files it named. The record is agent-written, so turning this on lets a sandboxed agent choose what runs outside its sandbox"

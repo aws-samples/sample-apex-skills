@@ -22,7 +22,7 @@ A class is one folder, `classes/<name>/`. Only `class.yaml` is required.
 | `scripts/` | Flat `.py` and `.sh` files only | Yes, as `scripts/<class_with_underscores>_<file>` |
 | `checks/` | Check scripts that CI runs on each member | No: CI runs them from `classes/` |
 | `hooks/` | Plugin hook scripts and their test fixtures | No: the hook scripts go to the plugin instead |
-| `evals/` | Model-backed eval sets | No: `class.yaml` keeps them as a record |
+| `evals/` | Model-backed eval sets | No: the eval runners read them from `classes/` |
 | `tests/` | Test cases for the class's own scripts | No |
 
 A class lists no members. A skill joins a class from its own SKILL.md.
@@ -105,14 +105,16 @@ every check before it writes anything, so a refusal leaves the tree as it was.
 
 `--check` does not find orphans: a copy whose class file was removed or
 renamed, or the copies left in a skill that drops `apex-classes`. Delete those
-by hand. Today `--check` prints
-`sync-classes: --check OK: 0 member skill(s) (none), 4 file(s) in sync`: the
-two plugin hook script copies, `hooks.json` and `apex-hooks.json`.
+by hand.
 
 ## class.yaml keys
 
 The sync reads `name`, `parents` and `hooks`. The check runner reads `parents`
-and `checks`. Other keys are records for people.
+and `checks`. [`class.schema.json`](class.schema.json) refuses any key it does
+not list, at the top level and inside every entry, and CI runs it. Three
+class.yaml files break it today, the known gaps
+`misc/tests/test_class_validators.py` lists: the four keys under "Keys for one
+class" below, and a service-eks check with status `exists` and no `run`.
 
 | Key | Read by | Shape |
 |---|---|---|
@@ -120,6 +122,7 @@ and `checks`. Other keys are records for people.
 | `parents` | sync, runner | A list of class names, each a folder under `classes/` |
 | `checks` | runner | A list of check entries (below) |
 | `hooks` | sync | A list of hook entries (below) |
+| `data` | no tool yet | A mapping of class facts for tools other than the sync; no class uses it today |
 
 ### `checks`
 
@@ -133,7 +136,7 @@ member skill.
 | `what` | What it checks, in one sentence |
 | `status` | `exists` (built) or `planned` (not built yet, never counted as a pass) |
 | `run` | For `exists`: the command, run from the repo root with the skill folder appended as the last argument |
-| `timeout` | Optional seconds, default 120, at most 3600 |
+| `timeout` | Optional seconds; the comment block in `apex-base/class.yaml` gives the default and the cap |
 
 Exit 0 is a pass and exit 1 with a `FAIL` line is a fail. Any other exit, an
 exit 1 with no `FAIL` line, or a timeout is an error. An `exists` entry with
@@ -148,20 +151,24 @@ Each entry is one opt-in hook for the APEX plugin. The comment block in
 
 | Field | Meaning |
 |---|---|
-| `id` | Stable key: the rule the hook backs, and its switch |
+| `id` | Stable key: the rule it backs (the Stop gate backs two), and its switch |
 | `what` | What it blocks or asks |
 | `event` | The hook event, such as `PreToolUse` or `Stop` |
 | `script` | `hooks/<hook>/<file>.py`, or `../<class>/hooks/<hook>/<file>.py` for another class's script |
 | `mode` | One of the script's own `--mode` choices, read from its source |
 | `enabled` | `true` or `false`; every entry ships `false` |
 | `matchers` | One tool-name pattern each for `claude-code`, `codex` and `kiro`; the first two must be equal. Not used for `Stop` |
-| `kiro_timeout` | Optional whole seconds, at least 30 |
+| `kiro_timeout` | Optional whole seconds; `class.schema.json` gives the floor |
+| `title` | Required: the switch's label |
+| `description` | Required: the switch's text |
 
 The sync refuses a duplicate id, two ids with one switch key, and two entries
 with the same event, script and mode. The script must have one `--id`
 argument that is not required.
 
 ### Keys for one class
+
+These four keys are known gaps: the schema refuses them.
 
 | Class | Key | What it is |
 |---|---|---|
@@ -172,18 +179,8 @@ argument that is not required.
 
 ## The class tree
 
-| Class | Parents | Purpose (from its class.yaml) |
-|---|---|---|
-| `apex-base` | none | The base class every APEX skill inherits once it joins a class |
-| `platform` | `apex-base` | What Advisor and Operator members share; no rules of its own |
-| `advisor` | `platform` | Skills that advise and ship nothing that runs |
-| `operator` | `platform` | Skills that do a task, with confirmation before any change |
-| `guided` | `operator` | Solution skills where a script does not fit; adds no rule ids |
-| `script` | `operator` | A skill whose own scripts do the task and give a typed result |
-| `router` | `apex-base` | Routing, hand-offs and next-skill suggestions |
-| `service` | `apex-base` | The parent of the per-service classes; no rules of its own yet |
-| `service-eks` | `service` | Skills that read an Amazon EKS cluster; the shared kubectl preflight |
-| `steward` | `apex-base` | Skills that maintain this repo: generators, add-a-skill, the class sync |
+Each class's parents and purpose are in its own `classes/<name>/class.yaml`
+(`parents`, and the comment at the top).
 
 ## Checks and tests
 
@@ -221,15 +218,11 @@ The Script class's Stop gate and token-tag hooks also have pytest tests under
 
 ### Hook switches
 
-Every hook ships off. In Claude Code each entry's switch is a plugin
-`userConfig` boolean, keyed by the entry's `id` with every `.` and `-` as `_`
-(`apex.no-secrets` becomes `apex_no_secrets`). Claude Code exports it to the
-hook as `CLAUDE_PLUGIN_OPTION_<KEY>`, uppercased
-(`CLAUDE_PLUGIN_OPTION_APEX_NO_SECRETS`). The script reads that variable:
-absent is off; `true` or `false` in any case; `false` exits 0 with no
-decision; any other value blocks. On Codex the user sets the variable to
-`true` in the environment Codex starts with. Kiro uses each entry's own
-`enabled` value instead, so its commands carry no `--id`.
+Every hook ships off. The comment block above `hooks:` in
+[`apex-base/class.yaml`](apex-base/class.yaml) gives the switch rule for each
+harness and what a PreToolUse hook does with a value other than `true` or
+`false`. The Stop gate ends the turn on such a value (exit 3, its
+`stop_gate.py` docstring).
 
 The `userConfig` booleans in
 [`plugin.json`](../plugins/apex/.claude-plugin/plugin.json) are kept by hand.
@@ -249,11 +242,10 @@ code named on this page is the reference.
 Say the Script class needs a new rule: a script exits non-zero when it fails.
 
 **1. Pick the id.** A rule line is `- **<class>.<rule>**: <text>`, one line,
-in the class's `rules.md`. The sync reads an id with
-`^- \*\*([^*\s]+)\*\*:` (`misc/sync-classes.py`, `RULE_LINE`): any text with
-no space or `*`. The apex-base check reads apex-base ids with the stricter
-`[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*` (`apex-base/checks/ab-rule.py`).
-Write every id in that stricter shape: lower case, digits and hyphens, a
+in the class's `rules.md`. The sync reads any id with no space or `*`
+(`misc/sync-classes.py`, `RULE_LINE`). The apex-base check reads apex-base ids
+in a stricter shape (`apex-base/checks/ab-rule.py`). Write every id in that
+stricter shape: lower case, digits and hyphens, a
 prefix, a dot, a name. By convention the prefix is the class name (apex-base
 uses `apex`); no check enforces the prefix today. A line that does not start
 `- **<id>**:` is not read as a rule at all.
