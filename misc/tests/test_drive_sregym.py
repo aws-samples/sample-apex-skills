@@ -1,11 +1,11 @@
-"""Offline tests for misc/runner-trial/sregym-eks/ (P-376): the driver, fixtures.json and the
+"""Offline tests for misc/runner-trial/sregym-eks/: the driver, fixtures.json and the
 Terraform static facts.
 
 No model call, no claude process, no cluster, no AWS call and no SREGym import: SREGym's
 classes are stubbed, the checkout test uses a throwaway git repo, and fixtures.json is checked
 against SREGym-Lite's ids copied below from sregym/conductor/problem_sets.py:3-21 @ 148dded7.
 Run: python3 -B misc/tests/test_drive_sregym.py -v
-P376_DRIVER, P376_FIXTURES and P376_TF_DIR point the tests at another copy of the driver,
+SREGYM_EKS_DRIVER, SREGYM_EKS_FIXTURES and SREGYM_EKS_TF_DIR point the tests at another copy of the driver,
 fixtures.json or the terraform dir (the must-fail checks run them on broken copies).
 """
 import contextlib
@@ -27,9 +27,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 TRIAL = ROOT / "misc" / "runner-trial" / "sregym-eks"
-DRIVER = Path(os.environ.get("P376_DRIVER", TRIAL / "drive_sregym.py"))
-FIXTURES = Path(os.environ.get("P376_FIXTURES", TRIAL / "fixtures.json"))
-TF_DIR = Path(os.environ.get("P376_TF_DIR", TRIAL / "terraform"))
+DRIVER = Path(os.environ.get("SREGYM_EKS_DRIVER", TRIAL / "drive_sregym.py"))
+FIXTURES = Path(os.environ.get("SREGYM_EKS_FIXTURES", TRIAL / "fixtures.json"))
+TF_DIR = Path(os.environ.get("SREGYM_EKS_TF_DIR", TRIAL / "terraform"))
 
 SPEC = importlib.util.spec_from_file_location("drive_sregym", DRIVER)
 ds = importlib.util.module_from_spec(SPEC)
@@ -190,7 +190,7 @@ class World:
             live_env=live_env or self.live_env, override=ds.write_prometheus_override(self.tmp),
             prompts={"eks-recon": "p", "eks-security": "q"}, spend_limit=None,
             env_paths={"home": home, "cache": cache}, run=self.run, sleep=lambda s: self.calls.append(f"sleep {s}"),
-            steps=[], attempt_dirs=[], skip_fixtures=set())
+            skip_fixtures=set())
 
 
 def fixture(pid, skill="eks-recon"):
@@ -228,7 +228,7 @@ class TestDryRunAndRefusals(Base):
         with mock.patch.object(ds, "load_runner", side_effect=AssertionError("runner loaded")), \
                 mock.patch.object(ds, "load_sregym", side_effect=AssertionError("sregym imported")), \
                 contextlib.redirect_stdout(out):
-            self.assertEqual(ds.main(["--fixtures", str(FIXTURES)]), 0)
+            self.assertEqual(ds.main([], fixtures_path=FIXTURES), 0)
         lines = out.getvalue().splitlines()
         want = len(data["fixtures"]) * (ds.RUNS * len(ds.ARMS) + 1)
         self.assertEqual(len(lines) - 1, want)
@@ -246,7 +246,7 @@ class TestDryRunAndRefusals(Base):
         tf = self.dir / "tf.json"
         tf.write_text(json.dumps({"cluster_endpoint": {"value": ENDPOINT}, "cluster_name": {"value": "c"},
                                   "cluster_certificate_authority_data": {"value": "Q0E="}}))
-        argv = ["--fixtures", str(FIXTURES), "--paid", "--skill", skill, "--out", str(self.dir / "out"),
+        argv = ["--paid", "--skill", skill, "--out", str(self.dir / "out"),
                 "--tf-outputs", str(tf), "--profile", "p", "--cluster-credentials", str(creds),
                 "--sregym-dir", str(self.dir / "sregym")]
         return argv + (["--spend-limit-usd", str(limit)] if limit is not None else [])
@@ -256,7 +256,7 @@ class TestDryRunAndRefusals(Base):
         with mock.patch.object(ds, "checkout_sregym", side_effect=ds.CheckoutError("past the refusals")), \
                 mock.patch.object(ds, "load_runner", side_effect=AssertionError("runner loaded")), \
                 contextlib.redirect_stderr(err):
-            code = ds.main(argv)
+            code = ds.main(argv, fixtures_path=FIXTURES)
         return code, err.getvalue()
 
     def test_paid_refuses_without_out(self):
@@ -302,14 +302,6 @@ class TestFixtures(unittest.TestCase):
     def test_fixtures_json_validates(self):
         self.assertEqual(ds.validate_fixtures(self.data), [])
         self.assertEqual(tuple(self.data["lite_ids"]), SREGYM_LITE)
-        allowed = set(SREGYM_LITE) | set(self.data["accepted_outside_lite"])
-        for fx in self.data["fixtures"]:
-            self.assertIn(fx["problem_id"], allowed)
-            self.assertIn(fx["skill"], ("eks-recon", "eks-security"))
-            self.assertTrue(fx["expectations"])
-            planted = fx["planted"]
-            self.assertTrue(any(planted["name"] in e and planted["field"] in e for e in fx["expectations"]),
-                            fx["problem_id"])
 
     def test_a_removed_expectation_fails_validation(self):
         broken = json.loads(json.dumps(self.data))
@@ -324,7 +316,8 @@ class TestFixtures(unittest.TestCase):
 
 class TestPlan(unittest.TestCase):
     def test_finalizer_fixture_runs_last_in_each_batch(self):
-        fxs = [fixture(ds.LAST_FIXTURE), fixture("a"), fixture("b")]
+        fxs = ds.load_fixtures(FIXTURES)["fixtures"][::-1]   # reversed, so file order alone cannot pass
+        self.assertIn(ds.LAST_FIXTURE, [f["problem_id"] for f in fxs])
         for mode in ("measured", "sanity"):
             plan = ds.plan_attempts(fxs, mode)
             last = [i for i, it in enumerate(plan) if it["fixture"] == ds.LAST_FIXTURE]
@@ -369,7 +362,8 @@ class TestAttempt(Base):
         fxs, plan = self.two_fixture_plan()
         w, ctx, summary, recs = self.batch(fxs, plan, **{"app.cleanup": True})
         self.assertTrue(summary["batch_ended"])
-        self.assertEqual([r["status"] for r in recs], ["error", "not run", "not run"])
+        self.assertEqual([r["status"] for r in recs], ["ran", "not run", "not run"])   # the graded run is kept
+        self.assertTrue(recs[0]["reset"].startswith("failed"))
         self.assertEqual(w.instances, 1)
 
     def test_failed_baseline_check_ends_the_batch(self):
@@ -437,13 +431,15 @@ class TestAttempt(Base):
 class TestEnvironment(Base):
     def test_batch_cache_dir_and_attempt_dirs_are_removed_and_each_attempt_is_fresh(self):
         fxs, plan = TestAttempt.two_fixture_plan(self)
-        w, ctx, summary, recs = self.batch(fxs, plan)
+        made, real = [], tempfile.mkdtemp
+        with mock.patch.object(ds.tempfile, "mkdtemp", side_effect=lambda **k: made.append(real(**k)) or made[-1]):
+            w, ctx, summary, recs = self.batch(fxs, plan)
         self.assertFalse(ctx.env_paths["cache"].exists())
         self.assertFalse(ctx.env_paths["home"].exists())
         self.assertEqual(w.instances, 3)
         self.assertEqual(w.calls.count("readonly_token"), 3)
-        self.assertEqual(len(ctx.attempt_dirs), 3)
-        self.assertFalse(any(d.exists() for d in ctx.attempt_dirs))
+        self.assertEqual(len(made), 3)
+        self.assertFalse(any(Path(d).exists() for d in made))
         self.assertTrue(w.subject_env["KUBECONFIG"].endswith("kubeconfig.readonly"))
 
     def test_prepare_process_env_sets_a_batch_scoped_cache_dir(self):
@@ -463,7 +459,7 @@ class TestEnvironment(Base):
             ds.check_endpoint(str(kc), ENDPOINT)
         ds.check_endpoint(str(write_kubeconfig(self.dir / "same")), ENDPOINT)
 
-    def test_children_get_live_kubeconfig_never_its_path_and_metadata_off(self):
+    def test_children_get_live_kubeconfig_never_its_path_and_metadata_disabled_for_the_sdk(self):
         os.environ.update({"AWS_ACCESS_KEY_ID": "k", "PATH": "/usr/bin"})
         kubeconfig_before = os.environ.get("KUBECONFIG")
         fxs, plan = TestAttempt.two_fixture_plan(self)
@@ -480,7 +476,7 @@ class TestEnvironment(Base):
         self.assertNotIn("/shim-bin", os.environ["PATH"])
 
     def test_the_sregym_child_sees_the_private_home_and_the_driver_keeps_the_real_one(self):
-        """R-20261201-B-13 (a): a real --sregym-worker child imports a stub sregym, which records
+        """A real --sregym-worker child imports a stub sregym, which records
         what it sees at import; the driver's own HOME and Path.home() stay the real ones."""
         stub = self.dir / "stub"
         record = ("import os, json, pathlib\n"
@@ -516,7 +512,6 @@ class TestEnvironment(Base):
                                 "AWS_EC2_METADATA_DISABLED": "true", "AWS_SECRET_ACCESS_KEY": None,
                                 "KUBECONFIG": str(self.dir / "live-kubeconfig"), "path_home": str(paths["home"])})
         self.assertEqual(json.loads((stub / "conductor.json").read_text()), {"deploy_loki": False})
-        self.assertEqual(reply["steps"], ["problem_instance"])
         self.assertFalse(reply["built"])   # the stub conductor has no problems: an error reply, nothing built
         self.assertIn("AttributeError", reply["error"])
         self.assertNotIn("sregym", sys.modules)   # SREGym was never imported in the driver's process

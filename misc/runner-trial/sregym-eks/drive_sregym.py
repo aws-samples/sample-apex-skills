@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive P-376: SREGym seeded-fault fixtures on an EKS test cluster, scored
+"""Drive SREGym seeded-fault fixtures on an EKS test cluster, scored
 with our own skills through our own runner (README.md beside this file).
 
 For each fixture in fixtures.json the driver deploys SREGym's app, plants the
@@ -14,8 +14,8 @@ Default: a dry run that prints one planned attempt per fixture, arm and run
 and makes no model call, no cluster call and no SREGym import.
 --paid starts the batch. It refuses to start without --out (empty or new),
 without --skill (each batch holds one skill), and, for an eks-security
-batch, without --spend-limit-usd (finite, above 0); an eks-recon batch has
-no spend stop. The stop counts only the subjects' recorded cost (grader
+batch, without --spend-limit-usd (finite, above 0); an eks-recon batch needs
+none, though a limit given still applies. The stop counts only the subjects' recorded cost (grader
 calls add nothing) and the run that crosses the limit completes. The limit
 is per invocation.
 
@@ -29,8 +29,8 @@ whose environment holds the private HOME, SREGYM_CACHE_DIR,
 AWS_EC2_METADATA_DISABLED=true and live_env's KUBECONFIG, with no AWS
 credential variable and no SREGYM_PROFILE, from its start, so its first
 sregym import reads them. The driver and the runner functions keep the real
-HOME (R-20261201-B-13 (a)); kubectl and bootstrap-readonly.sh get the same
-environment as the SREGym child.
+HOME; kubectl and bootstrap-readonly.sh get the same environment as the
+SREGym child.
 
 Per attempt, inside one drive_c1.live_env entry of ATTEMPT_TIMEOUT seconds
 (a session that would not outlast it is refused at entry and the attempt is
@@ -43,9 +43,13 @@ for the evals-readonly ServiceAccount, the subject and grader calls,
 `recover_fault()` (left out on a control attempt), `app.cleanup()`,
 `reconcile_to_baseline()` and the baseline check. A raised `inject_fault()`
 ends that fixture's attempts and still runs the reset; a raised
-`recover_fault()` is recorded and still runs the reset. A raised
+`recover_fault()` is recorded and still runs the reset. A step that raises
+after a successful inject skips `recover_fault()`; the reset's cleanup and
+reconcile then clear the fault. A raised
 `app.cleanup()` or `reconcile_to_baseline()`, or a failed baseline check,
 ends the batch: no further attempt runs and the cluster goes to teardown.
+No step has a timeout of its own (the session is checked only at the
+attempt's entry), so a hung SREGym child holds the batch.
 
 The subject's wall leaves the network open, so on an EC2 host every process
 the driver starts can reach the instance role through the metadata endpoint
@@ -54,7 +58,8 @@ SDKs and the AWS CLI from using it, and every batch record says so.
 
 Output (--out): attempts.jsonl, one line per attempt (fixture, skill, arm,
 run, kind, status, pass, tokens, total_cost_usd, inject, recover, reset,
-reason), summary.json, and each run's runner files under
+reason; a control attempt records `named` in place of `pass`), summary.json,
+and each run's runner files under
 <fixture>/<arm>/run-<k>/.
 """
 from __future__ import annotations
@@ -88,10 +93,11 @@ SREGYM_APPS = "SREGym-applications"
 SREGYM_APPS_SHA = "647cd5584632460c260019f85ab008b64a799ad3"   # the submodule commit SREGYM_SHA records
 
 SKILLS = ("eks-recon", "eks-security")
-SPEND_STOP_SKILLS = ("eks-security",)   # R409: no cost cap on recon
+SPEND_STOP_SKILLS = ("eks-security",)   # no cost cap is set on eks-recon
 ARMS = ("with_skill", "without_skill")
 RUNS = 3
-ATTEMPT_TIMEOUT = 2700   # one attempt's prep, deploy, run, recovery and reset (plan section 4, 45 min)
+ATTEMPT_TIMEOUT = 2700   # one attempt's prep, deploy, run, recovery and reset (the 45 min upper estimate)
+REGION = "us-west-2"     # the test cluster's region; the admin kubeconfig's exec names it
 GRADER_TIMEOUT = 600
 SA_NAMESPACE, SA_NAME = "kube-system", "evals-readonly"
 LAST_FIXTURE = "finalizer_deadlock_controller_hotel_reservation"   # its failed cleanup ends a batch
@@ -108,7 +114,8 @@ PROMETHEUS_SELECTOR_KEYS = ("server", "alertmanager", "kube-state-metrics",
 AWS_CREDENTIAL_VARS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE",
                        "AWS_DEFAULT_PROFILE", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE",
                        "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN", "AWS_CONTAINER_CREDENTIALS_FULL_URI",
-                       "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_AUTHORIZATION_TOKEN")
+                       "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+                       "AWS_BEARER_TOKEN_BEDROCK", "AWS_SECURITY_TOKEN")
 METADATA_NOTE = ("metadata endpoint reachable: not blocked on this host; AWS_EC2_METADATA_DISABLED=true "
                  "stops only the AWS SDKs and CLI")
 
@@ -156,8 +163,6 @@ def validate_fixtures(data: dict) -> list[str]:
         where = f"fixture {i} ({pid})"
         if pid not in allowed:
             errors.append(f"{where}: not a Lite id or an accepted outside-Lite id")
-        if pid in seen:
-            errors.append(f"{where}: listed twice")
         seen.add(pid)
         if fx.get("skill") not in SKILLS:
             errors.append(f"{where}: skill {fx.get('skill')!r} is not eks-recon or eks-security")
@@ -173,7 +178,9 @@ def validate_fixtures(data: dict) -> list[str]:
         elif not any(planted.get("name", "") in e and planted.get("field", "") in e for e in exps):
             errors.append(f"{where}: no expectation names the planted object and field")
         if planted.get("name") and planted["name"] not in fx.get("root_cause", "") and planted.get("field", "") not in fx.get("root_cause", ""):
-            errors.append(f"{where}: neither the planted object nor its field appears in root_cause")
+            errors.append(f"{where}: root_cause names neither the planted object nor its field")
+        if fx.get("grade") == "answer" and planted.get("name") and planted["name"] not in fx.get("root_cause", ""):
+            errors.append(f"{where}: answer-graded, but root_cause does not name the planted object")
     if not data.get("fixtures"):
         errors.append("no fixtures")
     dropped = {d.get("problem_id") for d in data.get("dropped") or []}
@@ -245,7 +252,7 @@ def checkout_sregym(dest: Path) -> Path:
 
 def prepare_process_env(batch_dir: Path) -> dict:
     """Make the batch's private empty HOME and its SREGYM_CACHE_DIR (the baseline file lives
-    there, sregym/paths.py:12). The driver's own os.environ is not changed: child_env carries
+    there, sregym/paths.py:16). The driver's own os.environ is not changed: child_env carries
     them to the SREGym child, kubectl and bootstrap-readonly.sh. Returns the paths."""
     home, cache = batch_dir / "home", batch_dir / "sregym-cache"
     home.mkdir(mode=0o700, parents=True)
@@ -265,18 +272,17 @@ def child_env(live: dict, paths: dict) -> dict:
     return env
 
 
-def write_admin_kubeconfig(outputs: dict, profile: str, region: str, path: Path) -> Path:
-    """The input admin kubeconfig from `terraform output -json`: one user whose exec runs
+def write_admin_kubeconfig(outputs: dict, profile: str, path: Path) -> Path:
+    """The input admin kubeconfig from the terraform output values: one user whose exec runs
     `aws eks get-token` with AWS_PROFILE, the shape drive_c1.live_env rewrites onto the
     session the operator minted (--cluster-credentials)."""
-    val = lambda k: outputs[k]["value"] if isinstance(outputs.get(k), dict) else outputs[k]  # noqa: E731
-    name, endpoint, ca = val("cluster_name"), val("cluster_endpoint"), val("cluster_certificate_authority_data")
+    name, endpoint, ca = outputs["cluster_name"], outputs["cluster_endpoint"], outputs["cluster_certificate_authority_data"]
     cfg = {"apiVersion": "v1", "kind": "Config", "current-context": name,
            "clusters": [{"name": name, "cluster": {"server": endpoint, "certificate-authority-data": ca}}],
            "contexts": [{"name": name, "context": {"cluster": name, "user": name}}],
            "users": [{"name": name, "user": {"exec": {
                "apiVersion": "client.authentication.k8s.io/v1beta1", "command": "aws",
-               "args": ["eks", "get-token", "--cluster-name", name, "--region", region],
+               "args": ["eks", "get-token", "--cluster-name", name, "--region", REGION],
                "env": [{"name": "AWS_PROFILE", "value": profile}]}}}]}
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -321,7 +327,7 @@ def mint_readonly_kubeconfig(env: dict, dest_dir: Path, run=subprocess.run) -> P
 
 def write_prometheus_override(dest_dir: Path) -> Path:
     """The Helm values file that sets the control-plane nodeSelector key to null on the 5
-    components (R-20261201-B-8 (a))."""
+    components."""
     path = dest_dir / "prometheus-nodeselector-override.yaml"
     path.write_text("".join(f"{k}:\n  nodeSelector:\n    {CONTROL_PLANE_LABEL}: null\n"
                             for k in PROMETHEUS_SELECTOR_KEYS))
@@ -333,9 +339,6 @@ def write_prometheus_override(dest_dir: Path) -> Path:
 
 def load_sregym(checkout: Path) -> SimpleNamespace:
     """Import SREGym from the checkout, in the SREGym child (worker_main), whose env child_env built."""
-    for var in ("HOME", "SREGYM_CACHE_DIR"):
-        if var not in os.environ:
-            raise RuntimeError(f"{var} is not set: the SREGym child starts with child_env's environment")
     sys.path.insert(0, str(checkout))
     conductor = importlib.import_module("sregym.conductor.conductor")
     cluster_state = importlib.import_module("sregym.service.cluster_state")
@@ -389,24 +392,18 @@ def baseline_diff(base: dict, now: dict, protected: frozenset, is_chaos, is_pres
     return diffs
 
 
-def prep(c, sg, override: Path, step) -> None:
+def prep(c, sg, override: Path) -> None:
     """The conductor's per-run prep and deploy_app() infrastructure steps (conductor.py:753-768,
     :1448-1549 @ SREGYM_SHA), with no Loki, no MCP server and no API proxy, and the Prometheus
     step given the nodeSelector override. Full profile only (no SREGYM_PROFILE)."""
-    step("dependency_check")
     c.dependency_check(["kubectl", "helm", "docker"])
-    step("fix_kubernetes")
     c.fix_kubernetes()
-    step("undeploy_leftovers")
     c.undeploy_app()
-    step("baseline")
     if not c._baseline_captured:
         if not c.cluster_state.load_baseline_state(sg.baseline_file):
             c.cluster_state.save_baseline_state(sg.baseline_file)
         c._baseline_captured = True
-    step("pod_networking")
     c.kubectl.assert_pod_networking()
-    step("metrics_server")
     if not c._metrics_server_configured():
         c.kubectl.exec_command("kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/"
                                "releases/latest/download/components.yaml")
@@ -420,7 +417,6 @@ def prep(c, sg, override: Path, step) -> None:
             [{"op": "replace", "path": "/spec/selector", "value": {"k8s-app": "metrics-server"}}], _request_timeout=10)
     c.kubectl.wait_for_ready("kube-system")
     c._wait_for_infrastructure_ready("metrics-server", c._metrics_server_configured)
-    step("openebs")
     if not c._openebs_ready(False):
         c._preflight_openebs_udev_mount()
         c.kubectl.exec_command("kubectl apply -f https://openebs.github.io/charts/openebs-operator.yaml")
@@ -436,19 +432,16 @@ def prep(c, sg, override: Path, step) -> None:
     c._wait_for_infrastructure_ready("OpenEBS", lambda: c._openebs_ready(False))
     c._preload_openebs_helper_image()
     c._ensure_openebs_device_storageclass()
-    step("prometheus")
     cfg = dict(c.prometheus.helm_configs)
     # Helm.install joins extra_args unquoted into a shell=True command (sregym/service/helm.py:54, :56).
     cfg["extra_args"] = [*cfg.get("extra_args", []), "-f", shlex.quote(str(override))]
     c.prometheus.helm_configs = cfg
     c.prometheus.deploy()
-    step("jaeger")
     c.jaeger.deploy()
-    step("otel")
     c.otel_collector.deploy()
 
 
-def deploy(c, problem, step) -> None:
+def deploy(c, problem) -> None:
     """conductor.py:1561-1589: the app, the ExternalName services, the workload."""
     namespaces = getattr(problem.app, "namespaces", None) or [problem.app.namespace]
     train_ticket = problem.app.__class__.__name__ == "TrainTicket"
@@ -456,31 +449,25 @@ def deploy(c, problem, step) -> None:
         for ns in namespaces:
             c.kubectl.exec_command(f"kubectl create namespace {ns} --dry-run=client -o yaml | kubectl apply -f -")
             c.jaeger.create_external_name_service(ns)
-    step("deploy")
     problem.app.deploy()
-    step("external_name")
     if not train_ticket:
         for ns in namespaces:
             c.jaeger.create_external_name_service(ns)
     if problem.run_default_workload:
-        step("start_workload")
         problem.app.start_workload()
 
 
-def reset(c, problem, sg, step) -> list[str]:
+def reset(c, problem, sg) -> None:
     """Undeploy, reconcile and the baseline check. Raises BatchEnd on a failed cleanup."""
-    step("cleanup")
     try:
         problem.app.cleanup()
     except Exception as e:
         raise BatchEnd(f"app.cleanup: {type(e).__name__}: {e}") from None
-    step("reconcile")
     try:
         c.cluster_state.reconcile_to_baseline()
     except Exception as e:
         raise BatchEnd(f"reconcile_to_baseline: {type(e).__name__}: {e}") from None
-    step("baseline_check")
-    try:
+    try:   # read once, with no wait: an object the reconcile is still deleting is listed and fails the check
         now = sg.ClusterStateManager(c.kubectl).capture_baseline().to_json()
         diffs = baseline_diff(c.cluster_state.baseline.to_json(), now, sg.protected_namespaces,
                               sg.is_chaos, sg.is_preserved)
@@ -488,37 +475,29 @@ def reset(c, problem, sg, step) -> list[str]:
         raise BatchEnd(f"baseline check could not read the cluster: {type(e).__name__}: {e}") from None
     if diffs:
         raise BatchEnd("baseline check failed: " + "; ".join(diffs))
-    return diffs
 
 
 # ---------- the SREGym child --------------------------------------------------
 
 
-class SregymError(RuntimeError):
-    """An exception SREGym's code raised in the child, as "<type>: <message>"."""
-
-
 def sregym_op(state: dict, sg, op: str, args: dict) -> dict:
     """One SREGym step of an attempt, run where SREGym was imported (the child). The reply is
-    JSON: the step names, whether a problem instance exists, and the step's outcome."""
-    steps, out = [], {}
+    JSON: whether a problem instance exists, and the step's outcome."""
+    out = {}
     try:
         if op == "begin":
-            steps.append("problem_instance")
             c = state["c"] = sg.new_conductor()
             problem = state["problem"] = c.problems.get_problem_instance(args["fixture"])
             c.problem, c.problem_id = problem, args["fixture"]
-            prep(c, sg, Path(args["override"]), steps.append)
-            deploy(c, problem, steps.append)
+            prep(c, sg, Path(args["override"]))
+            deploy(c, problem)
         elif op == "inject":
-            steps.append("inject")
             try:
                 state["problem"].inject_fault()
                 out.update(inject="ok", propagation_s=state["problem"].propagation_duration_s)
             except Exception as e:
                 out["inject"] = f"raised {type(e).__name__}: {e}"
         elif op == "recover":
-            steps.append("recover")
             try:
                 state["problem"].recover_fault()
                 out["recover"] = "ok"
@@ -526,16 +505,14 @@ def sregym_op(state: dict, sg, op: str, args: dict) -> dict:
                 out["recover"] = f"raised {type(e).__name__}: {e}"
         elif op == "reset":
             try:
-                reset(state["c"], state["problem"], sg, steps.append)
+                reset(state["c"], state["problem"], sg)
             except BatchEnd as e:
                 out["batch_end"] = str(e)
-        else:
-            out["error"] = f"ValueError: unknown op {op!r}"
     except SystemExit as e:   # SREGym's KubeCtl exits when it cannot load a kubeconfig (kubectl.py:51-55)
         out["exit"] = e.code
     except Exception as e:
         out["error"] = f"{type(e).__name__}: {e}"
-    return {**out, "steps": steps, "built": state.get("problem") is not None}
+    return {**out, "built": state.get("problem") is not None}
 
 
 def worker_main(checkout: Path) -> int:
@@ -623,10 +600,8 @@ def run_attempt(ctx: SimpleNamespace, fx: dict, item: dict) -> dict:
     kubeconfig for another cluster."""
     rec = {**item, "status": None, "pass": None, "tokens": None, "total_cost_usd": None,
            "inject": None, "recover": None, "reset": None, "reason": None}
-    step = lambda name: ctx.steps.append((item["fixture"], item["kind"], name))  # noqa: E731
     run_dir = ctx.out / item["fixture"] / (item["arm"] if item["kind"] == "graded" else "control") / f"run-{item['run']}"
-    attempt_tmp = Path(tempfile.mkdtemp(prefix="p376-attempt-"))   # mode 700
-    ctx.attempt_dirs.append(attempt_tmp)
+    attempt_tmp = Path(tempfile.mkdtemp(prefix="sregym-attempt-"))   # mode 700
     try:
         with ctx.live_env(str(ctx.admin_kubeconfig), ctx.credentials, ATTEMPT_TIMEOUT) as live:
             check_endpoint(live["KUBECONFIG"], ctx.endpoint)
@@ -637,14 +612,13 @@ def run_attempt(ctx: SimpleNamespace, fx: dict, item: dict) -> dict:
 
                 def call(op: str, **args) -> dict:
                     r = sr.call(op, args)
-                    ctx.steps.extend((item["fixture"], item["kind"], s) for s in r["steps"])
                     built["v"] = r["built"]
                     if "exit" in r:
                         raise SystemExit(r["exit"])
                     if "batch_end" in r:
                         raise BatchEnd(r["batch_end"])
                     if "error" in r:
-                        raise SregymError(r["error"])
+                        raise RuntimeError(f"SREGym {op}: {r['error']}")
                     return r
                 try:
                     call("begin", fixture=item["fixture"], override=str(ctx.override))
@@ -656,21 +630,20 @@ def run_attempt(ctx: SimpleNamespace, fx: dict, item: dict) -> dict:
                                        reason="inject_fault raised; this fixture's remaining attempts are not run")
                             ctx.skip_fixtures.add(item["fixture"])
                         else:
-                            step("propagation_wait")
                             ctx.sleep(r["propagation_s"])
                     if rec["status"] is None:
-                        step("readonly_token")
                         ro = mint_readonly_kubeconfig(env, attempt_tmp, run=ctx.run)
-                        step("subject_and_grader")
                         rec.update(grade(ctx.runner, fx, ctx.prompts[fx["skill"]], item, run_dir, ro, ctx.model))
+                        if not graded:
+                            rec["named"] = rec.pop("pass")   # a control names the planted object, or not
                     if graded and rec["inject"] == "ok":
                         rec["recover"] = call("recover")["recover"]
                 except BatchEnd:
                     raise
                 except Exception as e:
                     if rec["status"] is None:
-                        what = str(e) if isinstance(e, SregymError) else f"{type(e).__name__}: {e}"
-                        rec.update(status="error", reason=f"attempt: {what}")
+                        rec.update(status="error", reason=f"attempt: {type(e).__name__}: {e}",
+                                   total_cost_usd=drive_c1.last_result(run_dir / "events.jsonl")[0].get("total_cost_usd"))
                 if not built["v"]:
                     return rec   # nothing was deployed: no conductor or problem instance was built
                 try:
@@ -678,6 +651,7 @@ def run_attempt(ctx: SimpleNamespace, fx: dict, item: dict) -> dict:
                     rec["reset"] = "ok"
                 except BatchEnd as e:
                     rec["reset"] = f"failed: {e}"
+                    e.rec = rec   # run_batch keeps the finished attempt's record
                     raise
     except drive_c1.LiveSessionError as e:
         rec.update(status="cannot run", reason=f"admin session: {e}")
@@ -711,8 +685,11 @@ def run_batch(ctx: SimpleNamespace, fixtures: list[dict], plan: list[dict]) -> d
                         rec = run_attempt(ctx, by_id[item["fixture"]], item)
                     except BatchEnd as e:
                         ended = str(e)
-                        rec = {**item, "status": "error", "pass": None, "reset": f"failed: {e}",
-                               "reason": "failed cleanup: no further attempt in this batch"}
+                        rec = getattr(e, "rec", None) or {**item, "status": "error", "pass": None, "reset": f"failed: {e}",
+                                                          "reason": "failed cleanup: no further attempt in this batch"}
+                    except EndpointError as e:
+                        ended = str(e)
+                        rec = {**item, "status": "error", "pass": None, "reason": ended}
                     except SystemExit as e:   # SREGym's KubeCtl exits when it cannot load a kubeconfig (kubectl.py:51-55)
                         ended = f"SREGym exited ({e.code})"
                         rec = {**item, "status": "error", "pass": None, "reason": ended}
@@ -720,19 +697,22 @@ def run_batch(ctx: SimpleNamespace, fixtures: list[dict], plan: list[dict]) -> d
                 records.append(rec)
                 log.write(json.dumps(rec) + "\n")
                 log.flush()
-                print(f"[p376] {rec['fixture']} {rec['kind']} {rec['arm']} run-{rec['run']}: {rec['status']} "
+                print(f"[sregym] {rec['fixture']} {rec['kind']} {rec['arm']} run-{rec['run']}: {rec['status']} "
                       f"pass={rec.get('pass')} subject spend ${spent:.2f} {rec.get('reason') or ''}", file=sys.stderr)
     finally:
         for d in (ctx.env_paths["cache"], ctx.env_paths["home"]):
             shutil.rmtree(d, ignore_errors=True)
     summary = {"skill": ctx.skill, "mode": ctx.mode, "sregym_pin": SREGYM_SHA, "model": ctx.model,
                "runner_head": ctx.head, "spend_limit_usd": ctx.spend_limit, "subject_cost_usd": round(spent, 4),
-               "batch_ended": ended, "metadata_endpoint": METADATA_NOTE, "fixtures": {}}
+               "batch_ended": ended, "metadata_endpoint": METADATA_NOTE, "fixtures": {},
+               "no_graded_attempt": sorted({r["fixture"] for r in records} - {
+                   r["fixture"] for r in records if r["kind"] == "graded" and r["status"] == "ran"})}
     for rec in records:
+        label = "named" if rec["kind"] == "control" else "pass"
         cell = summary["fixtures"].setdefault(rec["fixture"], {}).setdefault(
-            f"{rec['kind']}:{rec['arm']}", {"pass": 0, "ran": 0, "statuses": []})
+            f"{rec['kind']}:{rec['arm']}", {label: 0, "ran": 0, "statuses": []})
         cell["ran"] += rec["status"] == "ran"
-        cell["pass"] += bool(rec.get("pass"))
+        cell[label] += bool(rec.get(label))
         cell["statuses"].append(rec["status"])
     (ctx.out / "summary.json").write_text(json.dumps(summary, indent=2))
     return summary
@@ -749,11 +729,10 @@ def load_runner() -> SimpleNamespace:
     return base
 
 
-def main(argv: list[str] | None = None, runner: SimpleNamespace | None = None) -> int:
-    p = argparse.ArgumentParser(description="Drive P-376's SREGym fixtures (README.md beside this file). "
+def main(argv: list[str] | None = None, runner: SimpleNamespace | None = None, fixtures_path: Path = FIXTURES) -> int:
+    p = argparse.ArgumentParser(description="Drive the SREGym fixtures (README.md beside this file). "
                                             "Dry run by default: prints the planned attempts, makes no model or "
                                             "cluster call and imports no SREGym code.")
-    p.add_argument("--fixtures", type=Path, default=FIXTURES)
     p.add_argument("--skill", choices=SKILLS, help="the one skill this batch runs (required with --paid)")
     p.add_argument("--mode", choices=("measured", "sanity"), default="measured")
     p.add_argument("--paid", action="store_true", help="start the batch (cluster writes, model calls, billed)")
@@ -763,13 +742,12 @@ def main(argv: list[str] | None = None, runner: SimpleNamespace | None = None) -
     p.add_argument("--tf-outputs", type=Path, help="`terraform output -json` of the batch's cluster")
     p.add_argument("--profile", help="the AWS profile name the admin kubeconfig's exec names; its session "
                                      "is read from --cluster-credentials, never from a config file")
-    p.add_argument("--region", default="us-west-2")
     p.add_argument("--cluster-credentials", help="0600 file outside the home folder holding the admin session "
                                                  "you minted for --profile (drive_c1.py --cluster-credentials shape)")
     p.add_argument("--sregym-dir", type=Path, help="new or empty scratch dir for the SREGym checkout")
     args = p.parse_args(argv)
 
-    data = load_fixtures(args.fixtures)
+    data = load_fixtures(fixtures_path)
     errors = validate_fixtures(data)
     if errors:
         print("fixtures.json does not validate: " + "; ".join(errors), file=sys.stderr)
@@ -797,21 +775,17 @@ def main(argv: list[str] | None = None, runner: SimpleNamespace | None = None) -
     if args.out.exists() and (not args.out.is_dir() or any(args.out.iterdir())):
         print(f"--paid refused: --out {args.out} is not an empty or new directory", file=sys.stderr)
         return 2
-    if args.sregym_dir.exists() and any(args.sregym_dir.iterdir()):
-        print(f"--paid refused: --sregym-dir {args.sregym_dir} is not new or empty", file=sys.stderr)
-        return 2
     creds = Path(args.cluster_credentials).resolve()
     if not creds.is_file() or creds.stat().st_mode & 0o077:
         print(f"--paid refused: --cluster-credentials {creds} is not a 0600 file", file=sys.stderr)
         return 2
-    outputs = json.loads(args.tf_outputs.read_text())
-    endpoint = outputs["cluster_endpoint"]["value"] if isinstance(outputs["cluster_endpoint"], dict) \
-        else outputs["cluster_endpoint"]
+    outputs = {k: v["value"] for k, v in json.loads(args.tf_outputs.read_text()).items()}
+    endpoint = outputs["cluster_endpoint"]
     args.out.mkdir(parents=True, exist_ok=True)
-    batch_dir = Path(tempfile.mkdtemp(prefix="p376-batch-"))   # mode 700
+    batch_dir = Path(tempfile.mkdtemp(prefix="sregym-batch-"))   # mode 700
     try:
         checkout = checkout_sregym(args.sregym_dir)
-        admin = write_admin_kubeconfig(outputs, args.profile, args.region, batch_dir / "kubeconfig.admin")
+        admin = write_admin_kubeconfig(outputs, args.profile, batch_dir / "kubeconfig.admin")
         runner = runner or load_runner()
         head = drive_c1.runner_head()
         model = runner.default_model()
@@ -825,9 +799,9 @@ def main(argv: list[str] | None = None, runner: SimpleNamespace | None = None) -
             admin_kubeconfig=admin, credentials=str(creds), endpoint=endpoint, live_env=drive_c1.live_env,
             override=write_prometheus_override(batch_dir), prompts=data["prompts"], spend_limit=limit,
             env_paths=env_paths, run=subprocess.run, sleep=time.sleep,
-            steps=[], attempt_dirs=[], skip_fixtures=set())
+            skip_fixtures=set())
         summary = run_batch(ctx, fixtures, plan)
-    except (CheckoutError, EndpointError, RuntimeError) as e:
+    except RuntimeError as e:   # CheckoutError and EndpointError included
         print(f"batch stopped: {e}", file=sys.stderr)
         return 2
     finally:

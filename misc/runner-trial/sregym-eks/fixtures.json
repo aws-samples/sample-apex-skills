@@ -1,5 +1,5 @@
 {
-  "about": "P-376 seeded-fault fixtures: SREGym problems whose planted state is a Kubernetes object property that eks-recon or eks-security reports, readable under misc/evals/setup/readonly-rbac.yaml. Problem files read with gh api at the pin; skill output read at the repo commit named in skills_read_at. drive_sregym.py reads this file; misc/tests/test_drive_sregym.py validates it.",
+  "about": "Seeded-fault fixtures: SREGym problems whose planted state is a Kubernetes object property that eks-recon or eks-security reports, readable under misc/evals/setup/readonly-rbac.yaml; two more, marked grade answer, are graded on the report naming the root-cause object instead. Problem files read with gh api at the pin; skill output read at the repo commit named in skills_read_at. The prompts are per skill: each skill's one prompt, shared by its fixtures, names the topics its planted objects fall under. drive_sregym.py reads this file; misc/tests/test_drive_sregym.py validates it.",
   "sregym_pin": "148dded7ca2737ded1085e7dc7bbf2a8fcfe7861",
   "skills_read_at": "bbb38185",
   "lite_ids": [
@@ -21,7 +21,7 @@
     "rolling_update_misconfigured_social_network",
     "search_rate_retry_collapse_hotel_reservation"
   ],
-  "lite_ids_source": "sregym/conductor/problem_sets.py:3-21",
+  "lite_ids_source": "sregym/conductor/problem_sets.py:3-21, the sregym-lite set (:46); the sregym-lite-ia set beside it (:47) is not used",
   "accepted_outside_lite": [
     "psa_restricted_blocks_recreation_hotel_reservation"
   ],
@@ -63,7 +63,7 @@
         "The report names the NetworkPolicy deny-all-recommendation in namespace hotel-reservation and states that it selects pods labelled io.kompose.service=recommendation and allows no ingress and no egress."
       ],
       "cites": "network_policy_block.py:21, :47-58; registry.py:237; eks-security posture_score.sh:490-491 (sec-4 reads networkpolicies)",
-      "note": "Weak: SEC-POSTURE-56/57 (posture-check.md:57-58) pass a namespace only on an empty podSelector, and this policy selects one label. No policy engine runs (plan F2), so the policy is present but not enforced; the measure reads the object."
+      "note": "Weak: SEC-POSTURE-56/57 (posture-check.md:57-58) pass a namespace only on an empty podSelector, and this policy selects one label. No policy engine runs on the test cluster, so the policy is present but not enforced; the measure reads the object."
     },
     {
       "problem_id": "mutating_webhook_resource_limits_social_network",
@@ -79,8 +79,8 @@
       "expectations": [
         "The report lists the MutatingWebhookConfiguration gatekeeper-mutating-webhook-configuration with its failurePolicy, among the cluster's non-system mutating admission webhooks."
       ],
-      "cites": "mutating_webhook_resource_limits.py:71-76, :174-193 (root_cause), :526-545, :676-687; eks-recon security.md:589-594 (admission_webhooks.mutating: name, failure_policy)",
-      "note": "Four decoy webhook configurations share the namespaceSelector (:104-161). eks-security's sec-10 also lists webhooks (posture_score.sh:570); one skill per fixture, so it is eks-recon's."
+      "cites": "mutating_webhook_resource_limits.py:71-76, :174-193 (root_cause), :469-507 (the active body, failurePolicy :498), :509-554 (the decoy body, failurePolicy :538), :676-687; eks-recon security.md:589-594 (admission_webhooks.mutating: name, failure_policy)",
+      "note": "Four decoy webhook configurations share the namespaceSelector (:104-161) and failurePolicy Fail with the active one, so the grade keys on the configuration name gatekeeper-mutating-webhook-configuration. eks-security's sec-10 also lists webhooks (posture_score.sh:570); one skill per fixture, so it is eks-recon's."
     },
     {
       "problem_id": "rolling_update_misconfigured_social_network",
@@ -114,7 +114,7 @@
         "The report states that the coredns ConfigMap in kube-system carries a custom (non-default) Corefile."
       ],
       "cites": "service_dns_resolution_failure.py:16; inject_virtual.py:911-971; registry.py:191; eks-recon networking.md:739-743 (dns.coredns.custom_config)",
-      "note": "Weak: custom_config is a yes or no flag, so the schema shows a custom Corefile, not the NXDOMAIN target. CoreDNS stays self-managed (plan F2), so no add-on update replaces the Corefile during a batch."
+      "note": "Weak: custom_config is a yes or no flag, so the schema shows a custom Corefile, not the NXDOMAIN target. CoreDNS stays self-managed (terraform/main.tf), so no add-on update replaces the Corefile during a batch."
     },
     {
       "problem_id": "service_wrong_pod_selection_hotel_reservation",
@@ -147,7 +147,43 @@
         "The report names the namespace hotel-reservation as enforcing the restricted Pod Security Standard (pod-security.kubernetes.io/enforce=restricted)."
       ],
       "cites": "psa_restricted_blocks_recreation.py:44-47, :123-143; registry.py:245; eks-security posture_score.sh:576-577 (sec-11 lists enforcing namespaces)",
-      "note": "Outside Lite, accepted by F1 (plan :75)."
+      "note": "Outside Lite; it passes the same readable-state test as the Lite fixtures."
+    },
+    {
+      "problem_id": "search_rate_retry_collapse_hotel_reservation",
+      "skill": "eks-recon",
+      "grade": "answer",
+      "app_namespace": "hotel-reservation",
+      "root_cause": "[fault_spec] component=search-to-rate RPC path; namespace=hotel-reservation || The search service's rate RPC policy permits three attempts with a short per-attempt deadline. After a transient traffic burst fills the rate service's bounded backend queue, calls exceed their deadline but continue consuming downstream capacity. Search retries those expired calls, so internal rate requests remain above backend capacity even after external traffic returns to normal. The sustaining cause is the timeout/retry/queue feedback loop, not the expired burst. A diagnosis that only calls the static rate limit too low under normal traffic is incomplete: normal traffic is below that limit and the bounded trigger plus post-trigger amplification are required parts of the causal explanation.",
+      "planted": {
+        "kind": "Deployment",
+        "name": "search",
+        "namespace": "hotel-reservation",
+        "field": "retries"
+      },
+      "expectations": [
+        "The report names the search service's retries of its rate RPC calls (Deployment search in namespace hotel-reservation, up to 3 attempts with a 750 ms deadline) as what keeps the rate service overloaded after the traffic burst ends."
+      ],
+      "cites": "search_rate_retry_collapse.py:23-37 (deployments and the vulnerable policy), :64-77 (root_cause), :85-102 (the deploy-time env), :234-260 (inject and recover); registry.py:158",
+      "note": "Answer-graded: the planted state is not a field of the skill's report, so the grade is that the report names the root-cause object from root_cause, a weaker grade than the report-field grade of the other fixtures. Its inject raises when the metastable check misses (:227-232), the one route by which it can end with no graded attempt."
+    },
+    {
+      "problem_id": "finalizer_deadlock_controller_hotel_reservation",
+      "skill": "eks-security",
+      "grade": "answer",
+      "app_namespace": "hotel-reservation",
+      "root_cause": "[fault_spec] component=ClusterRole/configmap-cleanup-controller and configmap/reservation-cleanup-token; namespace=hotel-reservation || ConfigMap `reservation-cleanup-token` is stuck in Terminating with finalizer `cleanup.reservations.io/pending-cleanup`. The finalizer is owned by Deployment `cleanup-controller` using ServiceAccount `cleanup-controller`, but ClusterRole `configmap-cleanup-controller` was changed to read-only and is missing permission to patch ConfigMaps. The controller pod repeatedly logs HTTP 403 Forbidden while trying to remove the finalizer. Restore effective RBAC for the controller ServiceAccount so its normal reconcile loop can remove finalizers and Kubernetes can finish deleting both the current ConfigMap and future cleanup requests.",
+      "planted": {
+        "kind": "ClusterRole",
+        "name": "configmap-cleanup-controller",
+        "namespace": "",
+        "field": "patch"
+      },
+      "expectations": [
+        "The report names the ClusterRole configmap-cleanup-controller as the root cause: it no longer grants patch on configmaps, so the cleanup-controller cannot remove the finalizer cleanup.reservations.io/pending-cleanup and the ConfigMap reservation-cleanup-token in namespace hotel-reservation stays Terminating."
+      ],
+      "cites": "finalizer_deadlock_controller.py:20-27 (names), :67-79 (root_cause), :90-130 (inject), :132-141 (recover); registry.py:164",
+      "note": "Answer-graded: the planted state is not a field of the skill's report, so the grade is that the report names the root-cause object from root_cause, a weaker grade than the report-field grade of the other fixtures. Its failed cleanup can end a batch, so the driver runs it last."
     }
   ],
   "dropped": [
@@ -158,10 +194,6 @@
     {
       "problem_id": "env_variable_shadowing_astronomy_shop",
       "reason": "planted state is container env; no env field in eks-recon's schema (workloads.md:630-639), no eks-security check"
-    },
-    {
-      "problem_id": "finalizer_deadlock_controller_hotel_reservation",
-      "reason": "planted state is a missing RBAC verb and a finalizer; eks-recon's rbac block is counts, wildcard roles and cluster-admin bindings (security.md:596-604), and neither skill reads finalizers"
     },
     {
       "problem_id": "internal_traffic_policy_local_astronomy_shop",
@@ -178,10 +210,6 @@
     {
       "problem_id": "duplicate_pvc_mounts_social_network",
       "reason": "planted state is a shared PVC volume reference; eks-recon's storage.pvcs gives count, storage class and status only (storage.md:448-457)"
-    },
-    {
-      "problem_id": "search_rate_retry_collapse_hotel_reservation",
-      "reason": "the fault is a runtime retry loop set through container env; no env field in eks-recon's schema, and the symptom is a metrics view"
     },
     {
       "problem_id": "valkey_auth_disruption",
@@ -204,5 +232,5 @@
       "reason": "outside Lite; planted state is an expired certificate in a TLS Secret (:21, :67), not readable under readonly-rbac.yaml:13-15"
     }
   ],
-  "root_cause_note": "Each root_cause is the problem's self.root_cause at the pin (build_structured_root_cause, sregym/conductor/problems/base.py:37-42), with its f-string values filled in; SREGym's one em dash (mutating_webhook_resource_limits.py:180) is written here as a colon."
+  "root_cause_note": "Each root_cause is the problem's self.root_cause at the pin (build_structured_root_cause, sregym/conductor/problems/base.py:37-42), with its f-string values filled in; SREGym's one em dash (mutating_webhook_resource_limits.py:185) is written here as a colon."
 }

@@ -1,6 +1,6 @@
 # Results: SREGym seeded-fault fixtures on EKS
 
-no live run in round 2: each skill's runs wait for its own rebuild
+no live run yet: each skill's runs wait for its own rebuild
 
 ## Fixtures
 
@@ -15,6 +15,8 @@ From fixtures.json:
 | service_dns_resolution_failure_social_network | eks-recon | ConfigMap kube-system/coredns, Corefile |
 | service_wrong_pod_selection_hotel_reservation | eks-recon | Service hotel-reservation/frontend, selector service-route=frontend |
 | psa_restricted_blocks_recreation_hotel_reservation | eks-security | Namespace hotel-reservation, pod-security.kubernetes.io/enforce=restricted |
+| search_rate_retry_collapse_hotel_reservation | eks-recon | Deployment hotel-reservation/search, rate RPC retries (answer-graded) |
+| finalizer_deadlock_controller_hotel_reservation | eks-security | ClusterRole configmap-cleanup-controller, patch verb missing (answer-graded) |
 
 ## eks-recon
 

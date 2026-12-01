@@ -120,7 +120,6 @@ resource "aws_iam_role_policy_attachment" "cluster" {
 # network policy left off (its default); no policy engine is installed.
 resource "aws_eks_cluster" "this" {
   name     = var.name
-  version  = var.kubernetes_version
   role_arn = aws_iam_role.cluster.arn
 
   access_config {

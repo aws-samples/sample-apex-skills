@@ -4,12 +4,6 @@ variable "name" {
   default     = "sregym-eks"
 }
 
-variable "kubernetes_version" {
-  description = "EKS Kubernetes version; null takes the EKS default version at create time."
-  type        = string
-  default     = null
-}
-
 variable "vpc_cidr" {
   description = "CIDR block of the test VPC."
   type        = string

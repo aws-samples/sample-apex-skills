@@ -1,4 +1,4 @@
-# P-376 fixture cluster: a short-lived EKS test cluster for SREGym's seeded faults.
+# SREGym fixture cluster: a short-lived EKS test cluster for SREGym's seeded faults.
 # Built and destroyed per run batch (README.md beside the terraform/ folder).
 terraform {
   required_version = ">= 1.5.0"
@@ -12,7 +12,7 @@ terraform {
 }
 
 # No region, role, credentials, config files or endpoints here: the caller's
-# environment sets the region and the identity (README.md, How to run).
+# environment sets the region and the identity (README.md, How it runs).
 provider "aws" {
   default_tags {
     tags = {
