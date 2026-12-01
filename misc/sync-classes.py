@@ -45,7 +45,8 @@ metadata for Python, a `# requires: <command> ...` line for shell), so the
 copy carries the declaration with it. Copies are written without the
 execute bit; run a class script with `bash` or `python3`. checks/ and the
 hook tests under hooks/ are not copied into skills: CI runs them from
-classes/. evals/ are not copied either (class.yaml keeps them as a record).
+classes/. evals/ are not copied either: the eval runners read them from
+classes/.
 
 The plugin hooks, apart from the skills: the script each class.yaml
 `hooks:` entry names (`hooks/<hook>/<file>.py`, or
