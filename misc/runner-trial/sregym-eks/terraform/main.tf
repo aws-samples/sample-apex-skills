@@ -1,6 +1,6 @@
 # Test fixture, not a pattern: one NAT gateway, a public endpoint for the
 # driver, and SREGym's own privileged cleanup pods run on these nodes
-# (README.md, The team's calls).
+# (README.md, The team's calls; the cleanup pods: What the subject and SREGym can reach).
 
 data "aws_availability_zones" "available" {
   state = "available"

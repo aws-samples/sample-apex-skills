@@ -1,6 +1,6 @@
 # Results: SREGym seeded-fault fixtures on EKS
 
-no live run yet: each skill's runs wait for its own rebuild
+no live run yet: each skill's runs wait until that skill's rewrite has merged in this repo
 
 ## Fixtures
 
