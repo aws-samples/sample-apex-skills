@@ -142,6 +142,8 @@ TIMING_BYPASSES = {
 LINEAR_SCAN_SUFFIXES = {
     "matching_braces_8000": "{" * 8000 + "}" * 8000,
     "open_text_braces_8000": "{a" * 8000,
+    "heredoc_open_quote_backslash_24": '<<"' + "\\!" * 24,
+    "heredoc_open_quote_backslash_1000": '<<"' + "\\!" * 1000,
 }
 TIME_LIMIT_SECONDS = 1.5
 BOUND_ABOVE_65536 = "echo " + "{a,b}" * 13

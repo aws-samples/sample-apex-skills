@@ -183,12 +183,61 @@ def _quote_end(text, start, quote, escapes):
     return len(text) + 1
 
 
+def _heredoc_word(text, start):
+    """Match <<(-?)[ \\t]*WORD at start, as the old regex did, in linear time.
+
+    WORD repeats, first fit wins: a backslash pair (not before a newline), a
+    '...' run, a "..." run, or one char that is not whitespace or ;&|().
+    A "..." run closes at the first double quote its backslash pairs leave, but
+    a backslash pair is taken only while a double quote is still left after it,
+    which is the order the old regex's backtracking found.
+    Returns (dash, word) or None.
+    """
+    if not text.startswith("<<", start):
+        return None
+    last_dq = text.rfind('"')
+    if text.startswith("-", start + 2):
+        found = _heredoc_word_from(text, start + 3, last_dq)
+        if found:
+            return "-", found
+    found = _heredoc_word_from(text, start + 2, last_dq)
+    return ("", found) if found else None
+
+
+def _heredoc_word_from(text, i, last_dq):
+    """The WORD after optional blanks at i, or None when it is empty."""
+    n = len(text)
+    while i < n and text[i] in " \t":
+        i += 1
+    word_start = i
+    while i < n:
+        c = text[i]
+        if c == "\\" and i + 1 < n and text[i + 1] != "\n":
+            i += 2
+        elif c == "'" and text.find("'", i + 1) >= 0:
+            i = text.find("'", i + 1) + 1
+        elif c == '"' and last_dq > i:
+            k = i + 1
+            while text[k] != '"':
+                if text[k] == "\\" and text[k + 1] != "\n" and last_dq >= k + 2:
+                    k += 2
+                else:
+                    k += 1
+            i = k + 1
+        elif not c.isspace() and c not in ";&|()":
+            i += 1
+        else:
+            break
+    return text[word_start:i] if i > word_start else None
+
+
+
 def _heredoc_at(text, start):
     """Return a here-document delimiter at an unquoted <<, plus its tab rule."""
-    match = re.match(r"<<(-?)[ \t]*((?:\\.|'[^']*'|\"(?:\\.|[^\"])*\"|[^\s;&|()])+)", text[start:])
-    if not match or text.startswith("<<<", start):
+    found = None if text.startswith("<<<", start) else _heredoc_word(text, start)
+    if not found:
         return None
-    delimiter_word = match.group(2)
+    dash, delimiter_word = found
     joined, single_quoted, k = [], False, 0
     while k < len(delimiter_word):
         if not single_quoted and delimiter_word.startswith("\\\n", k):
@@ -206,7 +255,7 @@ def _heredoc_at(text, start):
         words = shlex.split("".join(joined), comments=False, posix=True)
     except ValueError:
         return None
-    return (words[0], bool(match.group(1))) if len(words) == 1 else None
+    return (words[0], bool(dash)) if len(words) == 1 else None
 
 
 def _bash_marked(text, substitution_scan=False):
