@@ -191,7 +191,10 @@ def gather_failed_assertions(latest: Path, layer: str, case_name: str) -> list[d
         elif layer == "process_assertions":
             for r in data.get("results", []):
                 if not r.get("passed", True):
-                    assertion = r.get("assertion", {})
+                    # A failed entry may not be an object: list it as unknown.
+                    assertion = r.get("assertion")
+                    if not isinstance(assertion, dict):
+                        assertion = {}
                     failed.append({
                         "run": run_name,
                         "type": assertion.get("type", "unknown"),
@@ -201,7 +204,9 @@ def gather_failed_assertions(latest: Path, layer: str, case_name: str) -> list[d
         elif layer == "artifact_validation":
             for r in data.get("structural_results", []):
                 if r.get("status") == "failed":
-                    assertion = r.get("assertion", {})
+                    assertion = r.get("assertion")
+                    if not isinstance(assertion, dict):
+                        assertion = {}
                     failed.append({
                         "run": run_name,
                         "type": assertion.get("type", "unknown"),

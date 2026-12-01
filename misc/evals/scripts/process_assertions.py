@@ -423,19 +423,42 @@ _EVALUATORS = {
 def evaluate(trajectory: Trajectory, assertions: list[dict]) -> ProcessAssertionResults:
     results: list[AssertionResult] = []
 
+    # A value that is not a list, or an entry that is not an object, has an
+    # unknown type or makes its check raise (a missing or mistyped key), is one
+    # failed entry, so a malformed suite scores failed entries instead of
+    # stopping the run.
+    if not isinstance(assertions, list):
+        results.append(AssertionResult(
+            assertion=assertions,
+            passed=False,
+            evidence=f"process_assertions must be a list, got {type(assertions).__name__}",
+            failure_class=None,
+            matching_calls=None,
+        ))
+        assertions = []
     for assertion in assertions:
-        atype = assertion.get("type", "")
-        evaluator = _EVALUATORS.get(atype)
-        if evaluator is None:
-            results.append(AssertionResult(
-                assertion=assertion,
-                passed=False,
-                evidence=f"Unknown assertion type: '{atype}'",
-                failure_class=None,
-                matching_calls=None,
-            ))
-            continue
-        results.append(evaluator(trajectory, assertion))
+        failure_class = None
+        if not isinstance(assertion, dict):
+            evidence = f"Assertion must be an object, got {type(assertion).__name__}"
+        else:
+            atype = assertion.get("type", "")
+            evaluator = _EVALUATORS.get(atype) if isinstance(atype, str) else None
+            if evaluator is None:
+                evidence = f"Unknown assertion type: '{atype}'"
+            else:
+                try:
+                    results.append(evaluator(trajectory, assertion))
+                    continue
+                except Exception as e:
+                    evidence = f"assertion raised {type(e).__name__}: {e}"
+                    failure_class = "error"
+        results.append(AssertionResult(
+            assertion=assertion,
+            passed=False,
+            evidence=evidence,
+            failure_class=failure_class,
+            matching_calls=None,
+        ))
 
     passed = sum(1 for r in results if r.passed)
     failed = len(results) - passed

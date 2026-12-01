@@ -845,19 +845,40 @@ _STRUCTURAL_EVALUATORS = {
 
 def run_structural_assertions(root: Path, assertions: list[dict]) -> list[ArtifactAssertionResult]:
     results: list[ArtifactAssertionResult] = []
+    # As in process_assertions.evaluate: a value that is not a list, or an
+    # entry that is not an object, has an unknown type or makes its check
+    # raise, is one failed entry.
+    if not isinstance(assertions, list):
+        return [ArtifactAssertionResult(
+            assertion=assertions,
+            status="failed",
+            evidence=f"structural must be a list, got {type(assertions).__name__}",
+            failure_class=None,
+            file_matched=None,
+        )]
     for assertion in assertions:
-        atype = assertion.get("type", "")
-        evaluator = _STRUCTURAL_EVALUATORS.get(atype)
-        if evaluator is None:
-            results.append(ArtifactAssertionResult(
-                assertion=assertion,
-                status="failed",
-                evidence=f"Unknown structural assertion type: '{atype}'",
-                failure_class=None,
-                file_matched=None,
-            ))
-            continue
-        results.append(evaluator(root, assertion))
+        failure_class = None
+        if not isinstance(assertion, dict):
+            evidence = f"Assertion must be an object, got {type(assertion).__name__}"
+        else:
+            atype = assertion.get("type", "")
+            evaluator = _STRUCTURAL_EVALUATORS.get(atype) if isinstance(atype, str) else None
+            if evaluator is None:
+                evidence = f"Unknown structural assertion type: '{atype}'"
+            else:
+                try:
+                    results.append(evaluator(root, assertion))
+                    continue
+                except Exception as e:
+                    evidence = f"assertion raised {type(e).__name__}: {e}"
+                    failure_class = "error"
+        results.append(ArtifactAssertionResult(
+            assertion=assertion,
+            status="failed",
+            evidence=evidence,
+            failure_class=failure_class,
+            file_matched=None,
+        ))
     return results
 
 
@@ -1175,29 +1196,72 @@ _VALIDATOR_RUNNERS = {
 
 def run_validators(root: Path, validators: list[dict], repo_root: Path) -> list[ValidatorResult]:
     results: list[ValidatorResult] = []
+    # The same rule for validator entries: a malformed one is one failed result.
+    if not isinstance(validators, list):
+        return [ValidatorResult(
+            validator=validators, status="failed",
+            detail=f"validators must be a list, got {type(validators).__name__}",
+            exit_code=None, duration_ms=0,
+        )]
     for validator in validators:
-        vtype = validator.get("type", "")
-        if vtype == "script":
-            results.append(_validator_script(root, validator, repo_root))
-        elif vtype in _VALIDATOR_RUNNERS:
-            results.append(_VALIDATOR_RUNNERS[vtype](root, validator))
+        if not isinstance(validator, dict):
+            detail = f"Validator must be an object, got {type(validator).__name__}"
         else:
-            results.append(ValidatorResult(
-                validator=validator, status="failed",
-                detail=f"Unknown validator type: '{vtype}'", exit_code=None, duration_ms=0,
-            ))
+            vtype = validator.get("type", "")
+            runner = _VALIDATOR_RUNNERS.get(vtype) if isinstance(vtype, str) else None
+            try:
+                if vtype == "script":
+                    results.append(_validator_script(root, validator, repo_root))
+                    continue
+                if runner is not None:
+                    results.append(runner(root, validator))
+                    continue
+                detail = f"Unknown validator type: '{vtype}'"
+            except Exception as e:
+                detail = f"validator raised {type(e).__name__}: {e}"
+        results.append(ValidatorResult(
+            validator=validator, status="failed",
+            detail=detail, exit_code=None, duration_ms=0,
+        ))
     return results
 
 
 # --- Top-level API ---
+
+def _config_failed(config: Any, evidence: str) -> ArtifactValidationResults:
+    """One failed structural result for an artifact_assertions value the run
+    cannot read, so the layer scores it instead of stopping."""
+    return ArtifactValidationResults(
+        artifact_root=".",
+        structural_results=[ArtifactAssertionResult(
+            assertion=config,
+            status="failed",
+            evidence=evidence,
+            failure_class=None,
+            file_matched=None,
+        )],
+        validator_results=[],
+    )
+
 
 def validate_run(
     outputs_dir: Path,
     assertions_config: dict,
     repo_root: Path,
 ) -> ArtifactValidationResults:
+    if not isinstance(assertions_config, dict):
+        return _config_failed(
+            assertions_config,
+            f"artifact_assertions must be an object, got {type(assertions_config).__name__}",
+        )
     root_glob = assertions_config.get("root_glob")
-    root = detect_project_root(outputs_dir, root_glob)
+    try:
+        root = detect_project_root(outputs_dir, root_glob)
+    except Exception as e:  # a root_glob that is not a relative glob string
+        return _config_failed(
+            assertions_config,
+            f"root_glob {root_glob!r} cannot be read: {type(e).__name__}: {e}",
+        )
 
     if root is None:
         root = outputs_dir
@@ -1207,8 +1271,8 @@ def validate_run(
     except ValueError:
         artifact_root_str = str(root)
 
-    structural = assertions_config.get("structural", [])
-    validators_cfg = assertions_config.get("validators", [])
+    structural = assertions_config.get("structural") or []
+    validators_cfg = assertions_config.get("validators") or []
 
     structural_results = run_structural_assertions(root, structural)
     validator_results = run_validators(root, validators_cfg, repo_root)
