@@ -21,10 +21,16 @@ is per invocation.
 
 Per batch, once: the SREGym checkout at SREGYM_SHA (refused at any other
 HEAD or submodule commit), the admin kubeconfig written from the terraform
-outputs, the process environment (a private empty HOME, a batch-scoped
-SREGYM_CACHE_DIR, AWS_EC2_METADATA_DISABLED=true, no AWS credential
-variables, no SREGYM_PROFILE) set before the first sregym import, then
+outputs, the private empty HOME and the batch-scoped SREGYM_CACHE_DIR, then
 misc/evals/setup/bootstrap-readonly.sh on the admin kubeconfig.
+
+SREGym's code runs in a child process (`--sregym-worker`, one per attempt)
+whose environment holds the private HOME, SREGYM_CACHE_DIR,
+AWS_EC2_METADATA_DISABLED=true and live_env's KUBECONFIG, with no AWS
+credential variable and no SREGYM_PROFILE, from its start, so its first
+sregym import reads them. The driver and the runner functions keep the real
+HOME (R-20261201-B-13 (a)); kubectl and bootstrap-readonly.sh get the same
+environment as the SREGym child.
 
 Per attempt, inside one drive_c1.live_env entry of ATTEMPT_TIMEOUT seconds
 (a session that would not outlast it is refused at entry and the attempt is
@@ -238,26 +244,24 @@ def checkout_sregym(dest: Path) -> Path:
 
 
 def prepare_process_env(batch_dir: Path) -> dict:
-    """Set the driver's own os.environ before the first sregym import: a private empty HOME
-    (sregym/paths.py:4 reads it at import), a batch-scoped SREGYM_CACHE_DIR (:12; the baseline
-    file lives there), AWS_EC2_METADATA_DISABLED=true, no AWS credential variable and no
-    SREGYM_PROFILE (so is_svelte() reads false: SREGym's full profile). Returns the paths."""
+    """Make the batch's private empty HOME and its SREGYM_CACHE_DIR (the baseline file lives
+    there, sregym/paths.py:12). The driver's own os.environ is not changed: child_env carries
+    them to the SREGym child, kubectl and bootstrap-readonly.sh. Returns the paths."""
     home, cache = batch_dir / "home", batch_dir / "sregym-cache"
     home.mkdir(mode=0o700, parents=True)
     cache.mkdir(mode=0o700, parents=True)
-    for var in AWS_CREDENTIAL_VARS + (PROFILE_VAR,):
-        os.environ.pop(var, None)
-    os.environ.update({"HOME": str(home), "SREGYM_CACHE_DIR": str(cache), "AWS_EC2_METADATA_DISABLED": "true"})
     return {"home": home, "cache": cache}
 
 
-def child_env(live: dict) -> dict:
-    """The env for SREGym's children, kubectl, helm and bootstrap-readonly.sh: the driver's own
-    env (private HOME, metadata off, no AWS credential variable) with live_env's KUBECONFIG.
-    live_env's PATH (its aws shim on the admin session) is never passed."""
-    env = {k: v for k, v in os.environ.items() if k not in AWS_CREDENTIAL_VARS}
-    env["KUBECONFIG"] = live["KUBECONFIG"]
-    env["AWS_EC2_METADATA_DISABLED"] = "true"
+def child_env(live: dict, paths: dict) -> dict:
+    """The env for the SREGym child, kubectl, helm and bootstrap-readonly.sh: the driver's env
+    with no AWS credential variable and no SREGYM_PROFILE (so is_svelte() reads false: SREGym's
+    full profile), the private HOME (sregym/paths.py:4 reads it at import), SREGYM_CACHE_DIR,
+    AWS_EC2_METADATA_DISABLED=true and live_env's KUBECONFIG. live_env's PATH (its aws shim on
+    the admin session) is never passed."""
+    env = {k: v for k, v in os.environ.items() if k not in AWS_CREDENTIAL_VARS + (PROFILE_VAR,)}
+    env.update({"HOME": str(paths["home"]), "SREGYM_CACHE_DIR": str(paths["cache"]),
+                "AWS_EC2_METADATA_DISABLED": "true", "KUBECONFIG": live["KUBECONFIG"]})
     return env
 
 
@@ -328,10 +332,10 @@ def write_prometheus_override(dest_dir: Path) -> Path:
 
 
 def load_sregym(checkout: Path) -> SimpleNamespace:
-    """Import SREGym from the checkout. prepare_process_env must have run first."""
+    """Import SREGym from the checkout, in the SREGym child (worker_main), whose env child_env built."""
     for var in ("HOME", "SREGYM_CACHE_DIR"):
         if var not in os.environ:
-            raise RuntimeError(f"{var} is not set: prepare_process_env runs before the first sregym import")
+            raise RuntimeError(f"{var} is not set: the SREGym child starts with child_env's environment")
     sys.path.insert(0, str(checkout))
     conductor = importlib.import_module("sregym.conductor.conductor")
     cluster_state = importlib.import_module("sregym.service.cluster_state")
@@ -487,6 +491,101 @@ def reset(c, problem, sg, step) -> list[str]:
     return diffs
 
 
+# ---------- the SREGym child --------------------------------------------------
+
+
+class SregymError(RuntimeError):
+    """An exception SREGym's code raised in the child, as "<type>: <message>"."""
+
+
+def sregym_op(state: dict, sg, op: str, args: dict) -> dict:
+    """One SREGym step of an attempt, run where SREGym was imported (the child). The reply is
+    JSON: the step names, whether a problem instance exists, and the step's outcome."""
+    steps, out = [], {}
+    try:
+        if op == "begin":
+            steps.append("problem_instance")
+            c = state["c"] = sg.new_conductor()
+            problem = state["problem"] = c.problems.get_problem_instance(args["fixture"])
+            c.problem, c.problem_id = problem, args["fixture"]
+            prep(c, sg, Path(args["override"]), steps.append)
+            deploy(c, problem, steps.append)
+        elif op == "inject":
+            steps.append("inject")
+            try:
+                state["problem"].inject_fault()
+                out.update(inject="ok", propagation_s=state["problem"].propagation_duration_s)
+            except Exception as e:
+                out["inject"] = f"raised {type(e).__name__}: {e}"
+        elif op == "recover":
+            steps.append("recover")
+            try:
+                state["problem"].recover_fault()
+                out["recover"] = "ok"
+            except Exception as e:
+                out["recover"] = f"raised {type(e).__name__}: {e}"
+        elif op == "reset":
+            try:
+                reset(state["c"], state["problem"], sg, steps.append)
+            except BatchEnd as e:
+                out["batch_end"] = str(e)
+        else:
+            out["error"] = f"ValueError: unknown op {op!r}"
+    except SystemExit as e:   # SREGym's KubeCtl exits when it cannot load a kubeconfig (kubectl.py:51-55)
+        out["exit"] = e.code
+    except Exception as e:
+        out["error"] = f"{type(e).__name__}: {e}"
+    return {**out, "steps": steps, "built": state.get("problem") is not None}
+
+
+def worker_main(checkout: Path) -> int:
+    """`drive_sregym.py --sregym-worker <checkout>`: import SREGym, then answer one JSON request
+    line per op on stdin. SREGym's own output and its children's go to stderr, so stdout carries
+    only the replies."""
+    proto_in, proto_out = os.fdopen(os.dup(0), "r"), os.fdopen(os.dup(1), "w", buffering=1)
+    os.dup2(2, 1)
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    sg, state = load_sregym(checkout), {}
+    proto_out.write(json.dumps({"ready": True}) + "\n")
+    for line in proto_in:
+        req = json.loads(line)
+        proto_out.write(json.dumps(sregym_op(state, sg, req["op"], req.get("args") or {})) + "\n")
+    return 0
+
+
+@contextlib.contextmanager
+def child_sregym(checkout: Path, env: dict):
+    """The SREGym child for one attempt, started with env (child_env). Yields an object whose
+    call(op, args) returns sregym_op's reply. A child that does not start or dies ends the batch."""
+    p = subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), "--sregym-worker", str(checkout)],
+                         env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def call(op: str, args: dict) -> dict:
+        try:
+            p.stdin.write(json.dumps({"op": op, "args": args}) + "\n")
+            p.stdin.flush()
+            line = p.stdout.readline()
+        except BrokenPipeError:
+            line = ""
+        if not line:
+            raise BatchEnd(f"SREGym child exited during {op} (rc {p.poll()})")
+        return json.loads(line)
+    try:
+        if not json.loads(p.stdout.readline() or "{}").get("ready"):
+            raise BatchEnd(f"SREGym child did not start (rc {p.poll()})")
+        yield SimpleNamespace(call=call)
+    finally:
+        with contextlib.suppress(BrokenPipeError):
+            p.stdin.close()
+        try:
+            p.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+        p.stdout.close()
+
+
 # ---------- one attempt and one batch ----------------------------------------
 
 
@@ -531,54 +630,55 @@ def run_attempt(ctx: SimpleNamespace, fx: dict, item: dict) -> dict:
     try:
         with ctx.live_env(str(ctx.admin_kubeconfig), ctx.credentials, ATTEMPT_TIMEOUT) as live:
             check_endpoint(live["KUBECONFIG"], ctx.endpoint)
-            env = child_env(live)
-            os.environ["KUBECONFIG"] = live["KUBECONFIG"]   # SREGym's KubeCtl and its shell kubectl calls
+            env = child_env(live, ctx.env_paths)
             graded = item["kind"] == "graded"
-            c = problem = None
-            try:
-                step("problem_instance")
-                c = ctx.sg.new_conductor()
-                problem = c.problems.get_problem_instance(item["fixture"])
-                c.problem, c.problem_id = problem, item["fixture"]
-                prep(c, ctx.sg, ctx.override, step)
-                deploy(c, problem, step)
-                if graded:
-                    step("inject")
-                    try:
-                        problem.inject_fault()
-                        rec["inject"] = "ok"
-                    except Exception as e:
-                        rec.update(inject=f"raised {type(e).__name__}: {e}", status="error",
-                                   reason="inject_fault raised; this fixture's remaining attempts are not run")
-                        ctx.skip_fixtures.add(item["fixture"])
-                    if rec["inject"] == "ok":
-                        step("propagation_wait")
-                        ctx.sleep(problem.propagation_duration_s)
-                if rec["status"] is None:
-                    step("readonly_token")
-                    ro = mint_readonly_kubeconfig(env, attempt_tmp, run=ctx.run)
-                    step("subject_and_grader")
-                    rec.update(grade(ctx.runner, fx, ctx.prompts[fx["skill"]], item, run_dir, ro, ctx.model))
-                if graded and rec["inject"] == "ok":
-                    step("recover")
-                    try:
-                        problem.recover_fault()
-                        rec["recover"] = "ok"
-                    except Exception as e:
-                        rec["recover"] = f"raised {type(e).__name__}: {e}"
-            except BatchEnd:
-                raise
-            except Exception as e:
-                if rec["status"] is None:
-                    rec.update(status="error", reason=f"attempt: {type(e).__name__}: {e}")
-            if problem is None:
-                return rec   # nothing was deployed: no conductor or problem instance was built
-            try:
-                reset(c, problem, ctx.sg, step)
-                rec["reset"] = "ok"
-            except BatchEnd as e:
-                rec["reset"] = f"failed: {e}"
-                raise
+            with ctx.open_sregym(env) as sr:
+                built = {"v": False}
+
+                def call(op: str, **args) -> dict:
+                    r = sr.call(op, args)
+                    ctx.steps.extend((item["fixture"], item["kind"], s) for s in r["steps"])
+                    built["v"] = r["built"]
+                    if "exit" in r:
+                        raise SystemExit(r["exit"])
+                    if "batch_end" in r:
+                        raise BatchEnd(r["batch_end"])
+                    if "error" in r:
+                        raise SregymError(r["error"])
+                    return r
+                try:
+                    call("begin", fixture=item["fixture"], override=str(ctx.override))
+                    if graded:
+                        r = call("inject")
+                        rec["inject"] = r["inject"]
+                        if rec["inject"] != "ok":
+                            rec.update(status="error",
+                                       reason="inject_fault raised; this fixture's remaining attempts are not run")
+                            ctx.skip_fixtures.add(item["fixture"])
+                        else:
+                            step("propagation_wait")
+                            ctx.sleep(r["propagation_s"])
+                    if rec["status"] is None:
+                        step("readonly_token")
+                        ro = mint_readonly_kubeconfig(env, attempt_tmp, run=ctx.run)
+                        step("subject_and_grader")
+                        rec.update(grade(ctx.runner, fx, ctx.prompts[fx["skill"]], item, run_dir, ro, ctx.model))
+                    if graded and rec["inject"] == "ok":
+                        rec["recover"] = call("recover")["recover"]
+                except BatchEnd:
+                    raise
+                except Exception as e:
+                    if rec["status"] is None:
+                        what = str(e) if isinstance(e, SregymError) else f"{type(e).__name__}: {e}"
+                        rec.update(status="error", reason=f"attempt: {what}")
+                if not built["v"]:
+                    return rec   # nothing was deployed: no conductor or problem instance was built
+                try:
+                    call("reset")
+                    rec["reset"] = "ok"
+                except BatchEnd as e:
+                    rec["reset"] = f"failed: {e}"
+                    raise
     except drive_c1.LiveSessionError as e:
         rec.update(status="cannot run", reason=f"admin session: {e}")
     finally:
@@ -594,7 +694,7 @@ def run_batch(ctx: SimpleNamespace, fixtures: list[dict], plan: list[dict]) -> d
     try:
         with ctx.live_env(str(ctx.admin_kubeconfig), ctx.credentials, ATTEMPT_TIMEOUT) as live:
             check_endpoint(live["KUBECONFIG"], ctx.endpoint)
-            r = ctx.run(["bash", str(BOOTSTRAP)], capture_output=True, text=True, env=child_env(live), timeout=600)
+            r = ctx.run(["bash", str(BOOTSTRAP)], capture_output=True, text=True, env=child_env(live, ctx.env_paths), timeout=600)
             if r.returncode != 0:
                 raise RuntimeError(f"bootstrap-readonly.sh exited {r.returncode}: {(r.stderr or '').strip()[-400:]}")
         with (ctx.out / "attempts.jsonl").open("w") as log:
@@ -649,7 +749,7 @@ def load_runner() -> SimpleNamespace:
     return base
 
 
-def main(argv: list[str] | None = None, runner: SimpleNamespace | None = None, sregym_loader=None) -> int:
+def main(argv: list[str] | None = None, runner: SimpleNamespace | None = None) -> int:
     p = argparse.ArgumentParser(description="Drive P-376's SREGym fixtures (README.md beside this file). "
                                             "Dry run by default: prints the planned attempts, makes no model or "
                                             "cluster call and imports no SREGym code.")
@@ -719,9 +819,9 @@ def main(argv: list[str] | None = None, runner: SimpleNamespace | None = None, s
             (runner.subject_timeout(args.skill), f"{args.skill}/.skilleval.yaml")]
         runner.start_eval_session(*max(timeouts, key=lambda t: t[0]))
         env_paths = prepare_process_env(batch_dir)
-        sg = (sregym_loader or load_sregym)(checkout)
         ctx = SimpleNamespace(
-            out=args.out, skill=args.skill, mode=args.mode, runner=runner, sg=sg, model=model, head=head,
+            out=args.out, skill=args.skill, mode=args.mode, runner=runner, model=model, head=head,
+            open_sregym=lambda env: child_sregym(checkout, env),
             admin_kubeconfig=admin, credentials=str(creds), endpoint=endpoint, live_env=drive_c1.live_env,
             override=write_prometheus_override(batch_dir), prompts=data["prompts"], spend_limit=limit,
             env_paths=env_paths, run=subprocess.run, sleep=time.sleep,
@@ -737,4 +837,6 @@ def main(argv: list[str] | None = None, runner: SimpleNamespace | None = None, s
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--sregym-worker"]:
+        sys.exit(worker_main(Path(sys.argv[2])))
     sys.exit(main())

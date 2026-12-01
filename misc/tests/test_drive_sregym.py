@@ -81,7 +81,7 @@ class World:
     def __init__(self, tmp, **fail):
         self.tmp, self.fail, self.calls, self.instances = Path(tmp), fail, [], 0
         self.now = json.loads(json.dumps(BASE))
-        self.children, self.live_timeouts, self.prometheus_cfg = [], [], []
+        self.children, self.live_timeouts, self.prometheus_cfg, self.sregym_envs = [], [], [], []
         self.kc = write_kubeconfig(self.tmp / "live-kubeconfig")
 
     def rec(self, name):
@@ -140,6 +140,14 @@ class World:
                                is_chaos=lambda n: "chaos-mesh" in n, is_preserved=lambda k, n: False,
                                baseline_file=self.tmp / "baseline.json", pod_timeout=60)
 
+    @contextlib.contextmanager
+    def open_sregym(self, env):
+        """The SREGym child in this process: the driver's own sregym_op on the stubbed SREGym,
+        each reply passed through JSON as the real child's is."""
+        self.sregym_envs.append(env)
+        sg, state = self.sg(), {}
+        yield SimpleNamespace(call=lambda op, args: json.loads(json.dumps(ds.sregym_op(state, sg, op, args))))
+
     def run(self, argv, **kw):
         self.children.append((argv, kw.get("env")))
         if argv[:2] == ["kubectl", "-n"]:
@@ -176,7 +184,8 @@ class World:
         home.mkdir(exist_ok=True)
         cache.mkdir(exist_ok=True)
         return SimpleNamespace(
-            out=Path(out), skill="eks-recon", mode="measured", runner=self.runner(), sg=self.sg(), model="m",
+            out=Path(out), skill="eks-recon", mode="measured", runner=self.runner(), open_sregym=self.open_sregym,
+            model="m",
             head="h", admin_kubeconfig=self.tmp / "admin", credentials="creds", endpoint=ENDPOINT,
             live_env=live_env or self.live_env, override=ds.write_prometheus_override(self.tmp),
             prompts={"eks-recon": "p", "eks-security": "q"}, spend_limit=None,
@@ -438,12 +447,15 @@ class TestEnvironment(Base):
         self.assertTrue(w.subject_env["KUBECONFIG"].endswith("kubeconfig.readonly"))
 
     def test_prepare_process_env_sets_a_batch_scoped_cache_dir(self):
+        before = os.environ.get("SREGYM_CACHE_DIR")
         a, b = self.dir / "a", self.dir / "b"
-        pa = ds.prepare_process_env(a)
-        self.assertEqual(os.environ["SREGYM_CACHE_DIR"], str(pa["cache"]))
-        pb = ds.prepare_process_env(b)
+        pa, pb = ds.prepare_process_env(a), ds.prepare_process_env(b)
         self.assertNotEqual(pa["cache"], pb["cache"])
-        self.assertEqual(os.environ["SREGYM_CACHE_DIR"], str(pb["cache"]))
+        self.assertTrue(pa["cache"].is_dir() and pb["cache"].is_dir())
+        live = {"KUBECONFIG": "kc"}
+        self.assertEqual(ds.child_env(live, pa)["SREGYM_CACHE_DIR"], str(pa["cache"]))
+        self.assertEqual(ds.child_env(live, pb)["SREGYM_CACHE_DIR"], str(pb["cache"]))
+        self.assertEqual(os.environ.get("SREGYM_CACHE_DIR"), before)
 
     def test_endpoint_check_refuses_another_cluster(self):
         kc = write_kubeconfig(self.dir / "other", server="https://OTHER.eks.amazonaws.com")
@@ -453,25 +465,37 @@ class TestEnvironment(Base):
 
     def test_children_get_live_kubeconfig_never_its_path_and_metadata_off(self):
         os.environ.update({"AWS_ACCESS_KEY_ID": "k", "PATH": "/usr/bin"})
+        kubeconfig_before = os.environ.get("KUBECONFIG")
         fxs, plan = TestAttempt.two_fixture_plan(self)
         w, ctx, summary, recs = self.batch(fxs, plan)
         self.assertTrue(w.children)
-        for argv, env in w.children:
+        self.assertEqual(len(w.sregym_envs), 3)   # one SREGym child per attempt
+        for env in [env for _, env in w.children] + w.sregym_envs:
             self.assertEqual(env["AWS_EC2_METADATA_DISABLED"], "true")
             self.assertEqual(env["KUBECONFIG"], str(w.kc))
+            self.assertEqual(env["HOME"], str(ctx.env_paths["home"]))
             self.assertNotIn("/shim-bin", env.get("PATH", ""))
             self.assertNotIn("AWS_ACCESS_KEY_ID", env)
-        self.assertEqual(os.environ["KUBECONFIG"], str(w.kc))
+        self.assertEqual(os.environ.get("KUBECONFIG"), kubeconfig_before)
         self.assertNotIn("/shim-bin", os.environ["PATH"])
 
-    def test_env_is_set_when_the_stubbed_sregym_is_first_imported(self):
+    def test_the_sregym_child_sees_the_private_home_and_the_driver_keeps_the_real_one(self):
+        """R-20261201-B-13 (a): a real --sregym-worker child imports a stub sregym, which records
+        what it sees at import; the driver's own HOME and Path.home() stay the real ones."""
         stub = self.dir / "stub"
+        record = ("import os, json, pathlib\n"
+                  "SEEN = {k: os.environ.get(k) for k in ('HOME', 'SREGYM_CACHE_DIR', 'AWS_EC2_METADATA_DISABLED',"
+                  " 'AWS_SECRET_ACCESS_KEY', 'KUBECONFIG')}\n"
+                  "SEEN['path_home'] = str(pathlib.Path.home())\n"
+                  "pathlib.Path(__file__).parents[1].joinpath('seen.json').write_text(json.dumps(SEEN))\n")
         for mod, body in {
-                "sregym/__init__.py": "import os, json\nSEEN = {k: os.environ.get(k) for k in "
-                                      "('HOME', 'SREGYM_CACHE_DIR', 'AWS_EC2_METADATA_DISABLED')}\n",
+                "sregym/__init__.py": record,
                 "sregym/conductor/__init__.py": "",
-                "sregym/conductor/conductor.py": "class ConductorConfig:\n    def __init__(self, **k): self.k = k\n"
-                                                 "class Conductor:\n    def __init__(self, config): self.config = config\n",
+                "sregym/conductor/conductor.py": "import json, pathlib\n"
+                                                 "class ConductorConfig:\n    def __init__(self, **k): self.k = k\n"
+                                                 "class Conductor:\n    def __init__(self, config):\n"
+                                                 "        pathlib.Path(__file__).parents[2].joinpath('conductor.json')"
+                                                 ".write_text(json.dumps(config.k))\n",
                 "sregym/service/__init__.py": "",
                 "sregym/service/cluster_state.py": "PROTECTED_NAMESPACES = frozenset({'kube-system'})\n"
                                                    "class ClusterStateManager: pass\n"
@@ -482,22 +506,23 @@ class TestEnvironment(Base):
             (stub / mod).parent.mkdir(parents=True, exist_ok=True)
             (stub / mod).write_text(body)
         os.environ["AWS_SECRET_ACCESS_KEY"] = "s"
+        real_home, real_path_home = os.environ.get("HOME"), Path.home()
         paths = ds.prepare_process_env(self.dir / "batch")
-        saved = {k: v for k, v in sys.modules.items() if k == "sregym" or k.startswith("sregym.")}
-        for k in saved:
-            del sys.modules[k]
-        try:
-            sg = ds.load_sregym(stub)
-            seen = sys.modules["sregym"].SEEN
-        finally:
-            for k in [k for k in sys.modules if k == "sregym" or k.startswith("sregym.")]:
-                del sys.modules[k]
-            sys.modules.update(saved)
-            sys.path.remove(str(stub))
+        env = ds.child_env({"KUBECONFIG": str(self.dir / "live-kubeconfig")}, paths)
+        with ds.child_sregym(stub, env) as sr:
+            reply = sr.call("begin", {"fixture": "p", "override": str(self.dir / "override.yaml")})
+        seen = json.loads((stub / "seen.json").read_text())
         self.assertEqual(seen, {"HOME": str(paths["home"]), "SREGYM_CACHE_DIR": str(paths["cache"]),
-                                "AWS_EC2_METADATA_DISABLED": "true"})
-        self.assertNotIn("AWS_SECRET_ACCESS_KEY", os.environ)
-        self.assertEqual(sg.new_conductor().config.k, {"deploy_loki": False})
+                                "AWS_EC2_METADATA_DISABLED": "true", "AWS_SECRET_ACCESS_KEY": None,
+                                "KUBECONFIG": str(self.dir / "live-kubeconfig"), "path_home": str(paths["home"])})
+        self.assertEqual(json.loads((stub / "conductor.json").read_text()), {"deploy_loki": False})
+        self.assertEqual(reply["steps"], ["problem_instance"])
+        self.assertFalse(reply["built"])   # the stub conductor has no problems: an error reply, nothing built
+        self.assertIn("AttributeError", reply["error"])
+        self.assertNotIn("sregym", sys.modules)   # SREGym was never imported in the driver's process
+        self.assertEqual(os.environ.get("HOME"), real_home)
+        self.assertEqual(Path.home(), real_path_home)
+        self.assertNotEqual(Path.home(), paths["home"])
 
 
 class TestLiveSession(Base):
