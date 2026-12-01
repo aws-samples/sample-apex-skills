@@ -87,9 +87,10 @@ def detect_pending_question(events: list[dict]) -> str | None:
     an offer with no choice in it is missed, and so is a real question that
     comes before a closing offer in the same paragraph ("Which region? Want
     me to use defaults?"). An offer after a lead-in ("Great, would you like
-    me to deploy it?"), one wrapped over two lines, and one with an
-    abbreviation before a capital ("e.g. Terraform", "U.S. East") are read
-    as questions, and an offer with "OR" or "(or" in it is still read as an
+    me to deploy it?"), one wrapped over two lines, one with an
+    abbreviation before a capital ("e.g. Terraform", "U.S. East") and one
+    after a `#` heading, a `+` bullet, a `1)` item or a `- [ ]` checkbox
+    are read as questions, and an offer with "OR" or "(or" in it is still read as an
     offer, since the " or " test is case-sensitive and needs a space each
     side. The heuristic also misses a question on a fence's
     closing line ("``` and which region?"), and a fence of 4 or more
