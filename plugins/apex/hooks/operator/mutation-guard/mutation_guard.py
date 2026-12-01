@@ -79,9 +79,10 @@ import sys
 
 # --- shared splitter: byte-identical in secret_deny.py and mutation_guard.py ---
 MAX_DEPTH = 8
-# Well above the review's normal forms, while rejecting its 2000-arm case early.
-MAX_BRACE_OUTPUT = 65536
+# Largest measured candidate whose worst nested case stays below one second.
+MAX_BRACE_OUTPUT = 524288
 ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+BRACE_SEQUENCE = re.compile(r"\{(?:-?\d+\.\.-?\d+|[A-Za-z]\.\.[A-Za-z])(?:\.\.-?\d+)?\}")
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # Prefix commands dropped before the command word, with their options that take a value.
 PREFIXES = {
@@ -193,8 +194,8 @@ def _heredoc_at(text, start):
     return (words[0], bool(match.group(1))) if len(words) == 1 else None
 
 
-def _bash_marked(text):
-    """Text for shlex after Bash quoting, comments, and here-doc bodies are read."""
+def _bash_marked(text, substitution_scan=False):
+    """Text after Bash quoting, comments, and here-doc bodies are read."""
     out, pending, j = [], [], 0
     while j < len(text):
         c = text[j]
@@ -214,6 +215,9 @@ def _bash_marked(text):
         elif c == "#" and (j == 0 or text[j - 1] in " \t\n;&|()"):
             end = text.find("\n", j)
             j = len(text) if end < 0 else end
+        elif text.startswith("<<<", j):
+            out.append("<<<")
+            j += 3
         elif text.startswith("<<", j):
             heredoc = _heredoc_at(text, j)
             if heredoc:
@@ -221,24 +225,30 @@ def _bash_marked(text):
             out.append(c)
             j += 1
         elif c == "\\":
-            out.append(c + text[j + 1:j + 2].translate(MARK))
+            segment = c + text[j + 1:j + 2].translate(MARK)
+            out.append(segment.replace("$", "\ue100") if substitution_scan else segment)
             j += 2
         elif text.startswith("$$", j):
             out.append("$$")
             j += 2
-        elif c in "'\"" or text.startswith(("$'", '$"'), j):
-            dollar_quote = c == "$"
+        elif text.startswith('$"', j):
+            j += 1
+        elif c in "'\"" or text.startswith("$'", j):
             ansi = text.startswith("$'", j)
-            quote = text[j + 1] if dollar_quote else c
-            end = _quote_end(text, j + 2 if dollar_quote else j + 1, quote, ansi or quote == '"')
+            quote = text[j + 1] if ansi else c
+            end = _quote_end(text, j + 2 if ansi else j + 1, quote, ansi or quote == '"')
             if end > len(text):
                 out.append(text[j:])
                 break
             if ansi:
                 segment = "'" + _ansi_c(text[j + 2:end - 1]).replace("'", "'\"'\"'") + "'"
             else:
-                segment = text[j + 1:end] if dollar_quote else text[j:end]
-            out.append(segment.translate(MARK))
+                segment = text[j:end]
+            if substitution_scan and quote == "'":
+                segment = segment.translate(MARK).replace("$", "\ue100")
+            elif not substitution_scan:
+                segment = segment.translate(MARK)
+            out.append(segment)
             j = end
         else:
             out.append(c)
@@ -247,7 +257,7 @@ def _bash_marked(text):
 
 
 def _brace_once(word):
-    """Return one flat comma-brace expansion in word, or None."""
+    """Return the leftmost comma-brace expansion as (prefix, arms, suffix)."""
     left = word.find("{")
     while left >= 0:
         depth, right = 1, left + 1
@@ -256,44 +266,54 @@ def _brace_once(word):
             right += 1
         if depth:
             return None
-        body = word[left + 1:right - 1]
         if left and word[left - 1] == "$":
             left = word.find("{", right)
             continue
-        if "," in body:
-            if "{" in body or "}" in body:
-                raise Unreadable("nested comma brace expansion")
-            return [word[:left] + arm + word[right:] for arm in body.split(",")]
-        left = word.find("{", right)
+        body = word[left + 1:right - 1]
+        arms, depth, begin = [], 0, 0
+        for k, char in enumerate(body):
+            if char == "{" :
+                depth += 1
+            elif char == "}":
+                depth -= 1
+            elif char == "," and depth == 0:
+                arms.append(body[begin:k])
+                begin = k + 1
+        if arms:
+            arms.append(body[begin:])
+            return word[:left], arms, word[right:]
+        left = word.find("{", left + 1)
     return None
 
 
-def _brace_expanded(text):
-    """Represent each unquoted comma brace expansion, one shell word at a time."""
+def _brace_expanded(text, budget):
+    """Represent unquoted comma braces, charging one shared output budget."""
     pieces = re.split(r"([ \t\r;&|()]+)", text)
-    expanded_size = 0
     for k in range(0, len(pieces), 2):
         words, changed = [pieces[k]], False
         while True:
-            out = []
-            for word in words:
-                expansion = _brace_once(word)
-                if expansion is None:
-                    out.append(word)
-                else:
-                    changed = True
-                    out.extend(expansion)
-            size = sum(map(len, out)) + max(0, len(out) - 1)
-            if changed and expanded_size + size > MAX_BRACE_OUTPUT:
-                raise Unreadable("brace expansion output exceeds 65536 characters")
-            words = out
-            if all(_brace_once(word) is None for word in words):
+            todo = [(word, _brace_once(word)) for word in words]
+            if not any(expansion for _, expansion in todo):
                 break
+            count = sum(len(expansion[1]) if expansion else 1 for _, expansion in todo)
+            size = sum(
+                sum(len(prefix) + len(arm) + len(suffix) for arm in arms)
+                if expansion else len(word)
+                for word, expansion in todo
+                for prefix, arms, suffix in ([expansion] if expansion else [("", (), "")])
+            ) + max(0, count - 1)
+            if size > budget[0]:
+                raise Unreadable(f"brace expansion output exceeds {MAX_BRACE_OUTPUT} characters")
+            words = [prefix + arm + suffix
+                     for word, expansion in todo
+                     for prefix, arms, suffix in ([expansion] if expansion else [("", (word,), "")])
+                     for arm in arms]
+            changed = True
         if changed:
-            expanded_size += sum(map(len, words)) + max(0, len(words) - 1)
+            size = sum(map(len, words)) + max(0, len(words) - 1)
+            budget[0] -= size
             pieces[k] = " ".join(words)
     return "".join(pieces)
-
 
 def _parts(tokens, reserved=False):
     """Commands in tokens; reserved mode keeps { } ! when they are arguments."""
@@ -310,11 +330,31 @@ def _parts(tokens, reserved=False):
         yield part
 
 
-def _env_split_option(opt):
+def _env_long_option(opt):
+    key = opt[2:].partition("=")[0]
+    choices = ("ignore-environment", "null", "unset", "chdir", "split-string", "debug",
+               "help", "version", "block-signal", "default-signal", "ignore-signal", "list-signal")
+    matches = [choice for choice in choices if choice.startswith(key)]
+    return matches[0] if key and len(matches) == 1 else None
+
+
+def _env_option(part, i, check_env_split):
+    """Return the index after one env option and any value it consumes."""
+    opt, i = part[i], i + 1
     if opt.startswith("--"):
-        key = opt[2:].partition("=")[0]
-        return bool(key) and "split-string".startswith(key)
-    return opt.startswith("-") and "S" in opt[1:]
+        name = _env_long_option(opt)
+        if check_env_split and name == "split-string":
+            raise Unreadable(f"env {opt}")
+        if name in ("unset", "chdir") and "=" not in opt:
+            i += 1
+        return i
+    chars = opt[1:]
+    for k, char in enumerate(chars):
+        if check_env_split and char == "S":
+            raise Unreadable(f"env {opt}")
+        if char in "uCPLU":
+            return i if k + 1 < len(chars) else i + 1
+    return i
 
 
 def _command(part, check_env_split=True):
@@ -325,26 +365,33 @@ def _command(part, check_env_split=True):
             i += 1
             continue
         name = part[i].rsplit("/", 1)[-1]
+        if name in COMPOUND and name not in PREFIXES:
+            i += 1
+            continue
         if name not in PREFIXES:
             break
         i += 1
         while i < len(part) and part[i].startswith("-") and part[i] != "-":
             opt = part[i]
-            i += 1
             if opt == "--":
-                break
-            if check_env_split and name == "env" and _env_split_option(opt):
-                raise Unreadable(f"env {opt}")
-            if "=" not in opt and opt in PREFIXES[name]:
                 i += 1
+                break
+            if name == "env":
+                i = _env_option(part, i, check_env_split)
+            else:
+                i += 1
+                if "=" not in opt and opt in PREFIXES[name]:
+                    i += 1
         if name == "timeout":
             i += 1  # the duration
     if i >= len(part):
         return None, []
-    return part[i].rsplit("/", 1)[-1], part[i + 1:]
+    name = part[i].rsplit("/", 1)[-1]
+    if BRACE_SEQUENCE.search(name):
+        raise Unreadable("brace sequence in a possible command word")
+    return name, part[i + 1:]
 
-
-def simple_commands(text, depth=0):
+def simple_commands(text, depth=0, brace_budget=None):
     """Yield (command word, arguments) for each simple command in a shell string.
 
     Splits on ; & | ( ) { } ! and newlines, checks $(...) and backtick bodies, the
@@ -353,16 +400,17 @@ def simple_commands(text, depth=0):
     """
     if depth > MAX_DEPTH:
         return
-    for body in _subst_bodies(text):
-        yield from simple_commands(body, depth + 1)
+    if brace_budget is None:
+        brace_budget = [MAX_BRACE_OUTPUT]
     shell_text = text
+    marked = _bash_marked(shell_text)
+    for body in _subst_bodies(_bash_marked(shell_text, substitution_scan=True)):
+        yield from simple_commands(body, depth + 1, brace_budget)
     text = text.replace("\n", " ; ").replace("`", " ; ")
-    tokens = _tokens(text)
-    parts = list(_parts(tokens))
-    marked = _bash_marked(shell_text).replace("\n", " ; ").replace("`", " ; ")
-    bash_texts = [_brace_expanded(marked)]
+    parts = list(_parts(_tokens(text)))
+    marked = marked.replace("\n", " ; ").replace("`", " ; ")
     seen = set(map(tuple, parts))
-    for part in _parts(_tokens(" ; ".join(bash_texts)), reserved=True):
+    for part in _parts(_tokens(_brace_expanded(marked, brace_budget)), reserved=True):
         part = [word.translate(UNMARK) for word in part]
         _command(part)  # env -S is unreadable only in text outside here-doc bodies
         if tuple(part) not in seen:
@@ -376,13 +424,12 @@ def simple_commands(text, depth=0):
             for k, a in enumerate(args):
                 if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a):
                     if k + 1 < len(args):
-                        yield from simple_commands(args[k + 1], depth + 1)
+                        yield from simple_commands(args[k + 1], depth + 1, brace_budget)
                     break
         elif word == "eval":
-            yield from simple_commands(" ".join(args), depth + 1)
+            yield from simple_commands(" ".join(args), depth + 1, brace_budget)
         else:
             yield word, args
-
 
 def positionals(args, takes_value):
     """The arguments that are not flags, skipping the value of each flag in takes_value."""
@@ -472,6 +519,8 @@ def kubectl_writes(args):
     if not pos or dry_run(args) in ("client", "server"):
         return False
     verb, sub = pos[0], pos[1] if len(pos) > 1 else ""
+    if BRACE_SEQUENCE.search(verb):
+        raise Unreadable("brace sequence in a guarded verb word")
     if verb == "apply" and sub == "view-last-applied":
         return False
     return verb in KUBECTL_WRITES or sub in KUBECTL_SUB_WRITES.get(verb, ())
@@ -479,6 +528,8 @@ def kubectl_writes(args):
 
 def helm_writes(args):
     pos = positionals(args, HELM_VALUE_FLAGS)
+    if pos and BRACE_SEQUENCE.search(pos[0]):
+        raise Unreadable("brace sequence in a guarded verb word")
     return bool(pos) and pos[0] in HELM_WRITES and dry_run(args) not in ("client", "server")
 
 
