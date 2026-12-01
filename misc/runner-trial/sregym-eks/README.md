@@ -27,7 +27,7 @@ python3 misc/runner-trial/sregym-eks/drive_sregym.py --skill eks-recon
 python3 -B misc/tests/test_drive_sregym.py -v
 ```
 
-The tests and the driver need PyYAML. CI does not run these tests: the runner-trial workflow runs only misc/tests/test_drive_c1.py, so run them by hand.
+The tests and the driver need PyYAML. The runner-trial workflow runs these tests on each pull request that touches misc/runner-trial/ or misc/tests/test_drive_sregym.py.
 
 A paid batch (`--paid`) holds one skill (`--skill`) and one mode (`--mode measured`: 3 runs of the with-skill and the without-skill arm per fixture, then one control attempt on a fresh deploy with no inject; `--mode sanity`: one with-skill attempt per fixture). It needs:
 
