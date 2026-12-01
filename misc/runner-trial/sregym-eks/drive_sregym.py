@@ -47,9 +47,10 @@ ends that fixture's attempts and still runs the reset; a raised
 after a successful inject skips `recover_fault()`; the reset's cleanup and
 reconcile then clear the fault. A raised
 `app.cleanup()` or `reconcile_to_baseline()`, or a failed baseline check,
-ends the batch: no further attempt runs and the cluster goes to teardown.
-No SREGym op has a timeout of its own (the session is checked only at the
-attempt's entry), so a hung SREGym child holds the batch.
+ends the batch: no further attempt runs, and the operator runs README.md's
+Teardown section.
+The driver sets no timeout on a SREGym child op (the session is checked
+only at the attempt's entry), so a hung op holds the batch.
 
 The subject's wall leaves the network open, so on an EC2 host every process
 the driver starts can reach the instance role through the metadata endpoint
@@ -58,8 +59,8 @@ SDKs and the AWS CLI from using it, and every batch record says so.
 
 Output (--out): attempts.jsonl, one line per attempt (fixture, skill, arm,
 run, kind, status, pass, tokens, total_cost_usd, inject, recover, reset,
-reason; a graded control records `named` in place of `pass`), summary.json,
-and each run's runner files under
+reason; a control attempt that reaches the grader records `named` in place
+of `pass`), summary.json, and each run's runner files under
 <fixture>/<arm>/run-<k>/.
 """
 from __future__ import annotations

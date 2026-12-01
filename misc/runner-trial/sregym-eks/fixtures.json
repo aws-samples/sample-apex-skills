@@ -1,5 +1,5 @@
 {
-  "about": "Seeded-fault fixtures: SREGym problems whose planted state is a Kubernetes object property that eks-recon or eks-security reports, readable under misc/evals/setup/readonly-rbac.yaml; two more, marked grade answer, are graded on the report naming the root-cause object instead. Problem files read with gh api at the pin; skill output read at the repo commit named in skills_read_at. The prompts are per skill: each skill's one prompt, shared by its fixtures, names the topics its planted objects fall under. drive_sregym.py reads this file; misc/tests/test_drive_sregym.py validates it.",
+  "about": "Seeded-fault fixtures: SREGym problems whose planted state is a Kubernetes object property that eks-recon or eks-security reports, readable under misc/evals/setup/readonly-rbac.yaml; two more, marked grade answer, are graded on the report naming the root-cause object instead, a weaker grade than the report field the other 7 use. Problem files read with gh api at the pin; skill output read at the repo commit named in skills_read_at. The prompts are per skill: each skill's one prompt, shared by its fixtures, names the topics its planted objects fall under. drive_sregym.py reads this file; misc/tests/test_drive_sregym.py validates it.",
   "sregym_pin": "148dded7ca2737ded1085e7dc7bbf2a8fcfe7861",
   "skills_read_at": "bbb38185",
   "lite_ids": [
