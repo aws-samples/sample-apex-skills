@@ -35,6 +35,7 @@ jobs:
           bash .github/scripts/ci-gate.sh changed
           'misc/runner-trial/**'
           'misc/tests/test_drive_c1.py'
+          'misc/tests/test_drive_sregym.py'
           'misc/evals/scripts/**'
           '.github/workflows/runner-trial-tests.yml'
           '.github/scripts/ci-gate.sh'
@@ -45,3 +46,6 @@ jobs:
       - name: Run the C1 driver tests (no model call)
         if: steps.changes.outputs.relevant != 'false'
         run: pip install 'pyyaml>=6,<7' && python3 -B -m unittest misc.tests.test_drive_c1 -v
+      - name: Run the SREGym driver tests (no model call)
+        if: steps.changes.outputs.relevant != 'false'
+        run: python3 -B misc/tests/test_drive_sregym.py -v
