@@ -467,10 +467,11 @@ def evaluate(text: str, assertions: list[dict]) -> KnowledgeAssertionResults:
             # (1.0, the default, when the weight is itself invalid), so it
             # lowers pass_rate instead of dropping out of it. In the counts it
             # is one failed entry per check it holds (at least one). A child
-            # that is itself a group, a child with a `group` key and no `type`,
-            # counts the checks under it at any depth, since a valid group
-            # would hold them as its own children. So a group with a bad child
-            # scores no higher than its checks all failing.
+            # with a `group` key and a non-empty `assertions` list, with or
+            # without a `type`, counts the checks under it at any depth.
+            # Without a `type`, a valid group would hold them as its own
+            # children, so a group with a bad child scores no higher than its
+            # checks all failing (a typed one can score below its valid twin).
             children = group.get("assertions")
             stack = list(children) if isinstance(children, list) else []
             count = 0
