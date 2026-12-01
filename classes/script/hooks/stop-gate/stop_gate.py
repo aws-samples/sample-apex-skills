@@ -5,8 +5,8 @@
 # ///
 """operator Stop gate: before a turn ends, re-run a skill's own checks.
 
-Meant to back script.output-schema (classes/script/rules.md) and
-operator.artifact-checks (classes/operator/rules.md) once it is registered: it
+Backs script.output-schema (classes/script/rules.md) and
+operator.artifact-checks (classes/operator/rules.md): it
 re-runs a Script skill's output check, or an Operator skill's declared artifact
 checks, on the files the skill's own check run named, and never trusts the
 agent's or the tool's earlier verdict. If the check fails, the gate continues
@@ -82,11 +82,11 @@ Kiro's budget. Kiro documents hooks[].timeout (seconds, default 60) for the
 .kiro/hooks file the installer copies, and Kiro CLI 3.5.0 (V3 engine) obeyed
 it in the 2026-11-20 runs (SPIKE.md). The
 class sync writes an entry's kiro_timeout as that timeout and as the
-command's --kiro-timeout, so both limits come from one value (SPIKE.md). No
-Kiro Stop entry exists yet: once one lands with a kiro_timeout more than 5 s
-longer than a check runs, that check gets a verdict on Kiro too, so the gate
-can back operator.artifact-checks for eks-build there; with none set, a check slower
-than 25 s gets no verdict on Kiro. Each check runs
+command's --kiro-timeout, so both limits come from one value (SPIKE.md).
+The Kiro Stop entry sets no kiro_timeout, so a check slower than 25 s gets no
+verdict on Kiro; with one set more than 5 s longer than a check runs, that
+check gets a verdict on Kiro too, so the gate can back
+operator.artifact-checks for eks-build there. Each check runs
 in its own process group. A timeout of the gate's budget kills the whole
 group, so no terraform or provider it started keeps running, and so does a
 SIGTERM or SIGINT to the gate or an error while a check runs. Any other signal
@@ -150,7 +150,7 @@ Results (every exit 0 prints one JSON object or nothing, as Codex requires):
   absolute path string falls back to the gate's own working folder.
 - the gate's own error: exit 3 with one stderr line, so the turn ends (SPIKE.md
   names the known cases).
-Once registered, the command is to be `python3 <stop_gate.py> ... || exit 3`,
+The command is `python3 <stop_gate.py> ... || exit 3`,
 so a missing or broken script cannot continue the turn either.
 """
 
@@ -167,9 +167,8 @@ import subprocess
 import sys
 import time
 
-# The hook's --id. operator, not script: the Stop entry is to go in
-# classes/operator/class.yaml, as settled for the change that lands it; no
-# rule of this id is in classes/ yet.
+# The hook's --id. operator, not script: the Stop entry is in
+# classes/operator/class.yaml; no rule of this id is in classes/ yet.
 HOOK_ID = "operator.stop-gate"
 # A member skill's synced copies of the class check tools, by file name.
 TOOLS = {"script_validate_output.py": "outputs", "operator_run_artifact_checks.py": "artifact-checks"}
