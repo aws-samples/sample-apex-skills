@@ -16,7 +16,7 @@ checks:
     what: "The declared checks run on fixture artifacts in CI"
     status: planned
 
-# Opt-in hooks: two PreToolUse entries and one Stop entry; the fields are
+# Opt-in hooks: one PreToolUse entry and one Stop entry; the fields are
 # described in apex-base/class.yaml. The switch rule as it stands: each
 # entry's switch is a plugin userConfig boolean keyed by its `id` with every
 # . and - as _ (operator_confirm_before_change, operator_stop_gate), off by
