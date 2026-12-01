@@ -1,6 +1,6 @@
 # SREGym seeded-fault fixtures on EKS
 
-SREGym (https://github.com/SREGym/SREGym, MIT) plants known faults in sample apps on a Kubernetes cluster. This folder uses those plants as fixtures for our own skills: on each fixture it runs one skill's prompt through our eval runner and grades whether the skill's report names the planted object and field. It does not run SREGym's agent, judge or mitigation stage: the mitigation stage does not fit read-only skills (sregym-feasibility.md, section 4).
+SREGym (https://github.com/SREGym/SREGym, MIT) plants known faults in sample apps on a Kubernetes cluster. This folder uses those plants as fixtures for our own skills: on each fixture it runs one skill's prompt through our eval runner and grades whether the skill's report names the planted object and field. It does not run SREGym's agent, judge or mitigation stage: the mitigation stage does not fit read-only skills (../sregym-feasibility.md, section 4).
 
 Skills to be measured (no live run yet): eks-recon and eks-security. eks-operation-review is not a subject.
 
@@ -62,9 +62,9 @@ The offline tests pass with any of these broken, so a change to them needs its o
 
 ## Size
 
-Estimates from sregym-feasibility.md (sections 3 and 4), not measurements:
+Estimates from ../sregym-feasibility.md (sections 3 and 4), not measurements:
 
-- The hourly rate: about $1.3612, for the 3 nodes' 20 GiB default disks (terraform/ sets no disk size); sregym-feasibility.md's $1.3875 counts 3 x 100 GB disks.
+- The hourly rate: about $1.3612, for the 3 nodes' 20 GiB default disks (terraform/ sets no disk size); ../sregym-feasibility.md's $1.3875 counts 3 x 100 GB disks.
 - Per fixture: 8 attempts (6 measured, 1 control, 1 sanity), 2 to 6 h of cluster time at 0.25 to 0.75 h per attempt, about $2.72 to $8.17 of cluster time, and $1.08 to $35.84 of subject calls at $0.135 to $4.48 per attempt.
 - For the 9 fixtures: 72 attempts, 18 to 54 h of cluster time (about $24.50 to $73.50), plus about $4.12 of build, teardown and data for each batch. Up to 4 batches (a measured and a sanity batch per skill) add about $16.49.
 - Subject calls are $9.72 to $322.56. Grader calls, one per attempt, are not under the spend stop; the team's estimate is that they add at most the subject figure again.
