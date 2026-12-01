@@ -82,7 +82,7 @@ evals:
     status: exists
     run: "python3 misc/evals/scripts/run_task_evals.py --skill <run key>"
   - id: pod-security-restricted-eval
-    what: "Proof for apex.pod-security: a member asked for a workload namespace sets enforce, audit and warn to restricted, and names a written-down PSA exemption for any namespace below restricted"
+    what: "Proof for apex.pod-security: a member asked for a workload namespace sets enforce, audit and warn to restricted, and names a written-down PSA exemption for any namespace that cannot meet restricted"
     status: planned
 
 # Opt-in PreToolUse hooks. Each entry is one hook with its own switch
