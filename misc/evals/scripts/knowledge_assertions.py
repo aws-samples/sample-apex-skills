@@ -465,7 +465,23 @@ def evaluate(text: str, assertions: list[dict]) -> KnowledgeAssertionResults:
         if err:
             # An invalid group counts as a failed group: score 0 at its weight
             # (1.0, the default, when the weight is itself invalid), so it
-            # lowers pass_rate instead of dropping out of it.
+            # lowers pass_rate instead of dropping out of it. In the counts it
+            # is one failed entry per check it holds (at least one). A child
+            # that is itself a group, which validation never accepts, counts
+            # the checks under it at any depth, since a valid group would hold
+            # them as its own children. So a group with a bad child scores no
+            # higher than its checks all failing.
+            children = group.get("assertions")
+            stack = list(children) if isinstance(children, list) else []
+            count = 0
+            while stack:
+                child = stack.pop()
+                nested = child.get("assertions") if isinstance(child, dict) and "group" in child else None
+                if isinstance(nested, list) and nested:
+                    stack.extend(nested)
+                else:
+                    count += 1
+            count = max(count, 1)
             weight = group.get("weight", 1.0)
             if not isinstance(weight, (int, float)) or weight < 0 or weight > 1:
                 weight = 1.0
@@ -482,9 +498,9 @@ def evaluate(text: str, assertions: list[dict]) -> KnowledgeAssertionResults:
                 weight=weight,
                 score=0.0,
                 passed=0,
-                failed=1,
+                failed=count,
                 skipped=0,
-                total=1,
+                total=count,
                 results=[failed_group],
             ))
             continue
@@ -526,8 +542,9 @@ def evaluate(text: str, assertions: list[dict]) -> KnowledgeAssertionResults:
     # Aggregate counts
     passed = sum(1 for r in all_results if r.passed and not r.skipped)
     skipped = sum(1 for r in all_results if r.skipped)
-    failed = sum(1 for r in all_results if not r.passed and not r.skipped)
-    total = len(all_results)
+    invalid_extra = sum(gr.total - len(gr.results) for gr in group_results)
+    failed = sum(1 for r in all_results if not r.passed and not r.skipped) + invalid_extra
+    total = len(all_results) + invalid_extra
 
     failure_classes: dict[str, int] = {}
     for r in all_results:

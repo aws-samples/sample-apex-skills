@@ -59,6 +59,7 @@ import run_task_evals  # noqa: E402
 import run_triggering  # noqa: E402
 import skilleval_config  # noqa: E402
 import snapshot  # noqa: E402
+import composite_score  # noqa: E402
 import elicitation  # noqa: E402
 from run_triggering import _handle_line  # noqa: E402
 
@@ -288,7 +289,7 @@ class KnowledgePatternCheck(unittest.TestCase):
         skipped = {"group": "g", "assertions": [
             {"type": "must-contain", "pattern": "a", "source": "SKILL.md:1"},
             {"type": "must-contain", "pattern": "(", "when_parent_matches": "z", "source": "SKILL.md:1"}]}
-        self.assertEqual(knowledge_assertions.evaluate("abc", [skipped]).groups[-1].failed, 1)
+        self.assertEqual(knowledge_assertions.evaluate("abc", [skipped]).groups[-1].failed, 2)
 
     def test_group_child_bad_regex_is_a_failed_group(self):
         # A passing flat assertion plus a group of weight 0.5 with a passing
@@ -313,12 +314,79 @@ class KnowledgePatternCheck(unittest.TestCase):
                   for n, w, p in (("g", 5, "("), ("v", 0.5, "hello"))]
         self.assertAlmostEqual(knowledge_assertions.evaluate("hello world", [flat] + groups).pass_rate, 1 / 3)
         # In the passed, failed and total counts an invalid group is one failed
-        # entry, whatever its child count: 9 passing flat entries plus a
-        # 10-child group with one bad child give 9 of 10.
+        # entry per check it holds: 9 passing flat entries plus a 10-child
+        # group with one bad child give 9 of 19, the score of all 10 children failing.
         big = {"group": "g", "weight": 0.5, "assertions": [
             dict(flat, pattern="world") for _ in range(9)] + [dict(flat, pattern="(")]}
         res = knowledge_assertions.evaluate("hello world", [flat] * 9 + [big])
-        self.assertEqual((res.passed, res.failed, res.total), (9, 1, 10))
+        self.assertEqual((res.passed, res.failed, res.total), (9, 10, 19))
+
+
+class InvalidGroupCounts(unittest.TestCase):
+    """In passed over total, the count regression, composite and snapshot
+    read, an invalid group is one failed entry per check it holds (a nested
+    group's checks included), so a group with a bad child scores no higher
+    than its checks all failing."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="evals-kcount-"))
+        self.mods = (regression, snapshot, composite_score)
+        self.roots = [mock.patch.object(m, "EVALS_ROOT", self.tmp) for m in self.mods]
+        for p in self.roots:
+            p.start()
+
+    def tearDown(self):
+        for p in self.roots:
+            p.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def counts(self, skill, child_type):
+        # 9 flat checks that pass, one 10-check group whose children all miss;
+        # an unknown child type makes the group invalid.
+        words = "alpha beta gamma delta epsilon zeta eta theta iota"
+        flat = [{"type": "must-contain", "pattern": w, "source": "SKILL.md:1"} for w in words.split()]
+        group = {"group": "g", "weight": 0.5, "assertions": [
+            {"type": child_type, "pattern": f"absent{i}", "source": "SKILL.md:1"} for i in range(10)]}
+        res = knowledge_assertions.evaluate(words, flat + [group])
+        run = self.tmp / skill / "workspace" / "latest" / "eval-1" / "with_skill" / "run-1"
+        run.mkdir(parents=True)
+        (run / "knowledge-assertions.json").write_text(json.dumps(res.to_dict()))
+        config = skilleval_config.SkillEvalConfig(skill_name=skill)
+        return {
+            "evaluate": (res.passed, res.total),
+            "regression": regression.gather_from_workspace(skill, 3)["knowledge_assertions"]["pass_rate"],
+            "snapshot": snapshot.aggregate_json_files(
+                skill, "knowledge-assertions.json", snapshot.extract_knowledge_assertions)["pass_rate"],
+            "composite": composite_score.compute_from_workspace(
+                skill, config)["contributions"]["knowledge"]["raw_score"],
+        }
+
+    def test_invalid_group_scores_no_higher_than_a_real_miss(self):
+        real = self.counts("real", "must-contain")
+        broken = self.counts("broken", "no-such-type")
+        self.assertEqual(real["evaluate"], (9, 19))
+        self.assertEqual(broken["evaluate"], (9, 19))
+        for reader in ("regression", "snapshot", "composite"):
+            self.assertAlmostEqual(real[reader], 9 / 19)
+            self.assertLessEqual(broken[reader], real[reader], reader)
+
+    def test_nested_group_counts_its_checks(self):
+        # A group whose only child is a 10-check group (one bad regex) beside
+        # 9 passing flat checks scores 9 of 19, as if its 10 checks all failed.
+        flat = [{"type": "must-contain", "pattern": "a", "source": "SKILL.md:1"}] * 9
+        inner = {"group": "inner", "assertions": [
+            {"type": "must-contain", "pattern": f"absent{i}", "source": "SKILL.md:1"} for i in range(9)] + [
+            {"type": "regex-match", "pattern": "(", "source": "SKILL.md:1"}]}
+        res = knowledge_assertions.evaluate("a", flat + [{"group": "outer", "weight": 0.5, "assertions": [inner]}])
+        self.assertEqual((res.passed, res.failed, res.total), (9, 10, 19))
+        self.assertEqual((res.groups[-1].failed, res.groups[-1].total), (10, 10))
+
+    def test_invalid_group_with_no_child_list_counts_once(self):
+        res = knowledge_assertions.evaluate("a", [
+            {"type": "must-contain", "pattern": "a", "source": "SKILL.md:1"},
+            {"group": "g", "assertions": "not a list"}])
+        self.assertEqual((res.passed, res.failed, res.total), (1, 1, 2))
+        self.assertEqual((res.groups[-1].failed, res.groups[-1].total), (1, 1))
 
 
 class StagedFixturesNotGraded(unittest.TestCase):
