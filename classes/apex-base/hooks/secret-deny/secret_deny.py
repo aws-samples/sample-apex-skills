@@ -41,8 +41,9 @@ carries `tool_input.command`. It blocks (exit 2, the reason on stderr):
 - EKS MCP Server tools, matched by name suffix whatever the server key:
   read_k8s_resource and list_k8s_resources of kind Secret, and
   manage_k8s_resource with operation read of kind Secret.
-Anything else gets no decision (exit 0, no output); an event it cannot read
-gets no decision too, with nothing on stdout and one stderr line. AWS Secrets
+Unreadable shell text is blocked instead of guessed. Anything else gets no
+decision (exit 0, no output); an event it cannot read gets no decision too,
+with nothing on stdout and one stderr line. AWS Secrets
 Manager is the aws-core plugin's hook (aws/agent-toolkit-for-aws), not this one.
 """
 
@@ -57,11 +58,13 @@ RULE = "apex.no-secrets"
 
 # --- shared splitter: byte-identical in secret_deny.py and mutation_guard.py ---
 MAX_DEPTH = 8
+# Well above the review's normal forms, while rejecting its 2000-arm case early.
+MAX_BRACE_OUTPUT = 65536
 ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # Prefix commands dropped before the command word, with their options that take a value.
 PREFIXES = {
-    "env": {"-u", "--unset", "-C", "--chdir"},
+    "env": {"-u", "--unset", "-C", "--chdir", "-P", "-L", "-U"},
     "sudo": {"-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt", "-C",
              "--close-from", "-D", "--chdir", "-r", "--role", "-t", "--type", "-U",
              "--other-user", "-T", "--command-timeout"},
@@ -202,14 +205,18 @@ def _bash_marked(text):
         elif text.startswith("$$", j):
             out.append("$$")
             j += 2
-        elif c in "'\"" or text.startswith("$'", j):
-            ansi = c == "$"
-            quote = "'" if ansi else c
-            end = _quote_end(text, j + 2 if ansi else j + 1, quote, ansi or quote == '"')
+        elif c in "'\"" or text.startswith(("$'", '$"'), j):
+            dollar_quote = c == "$"
+            ansi = text.startswith("$'", j)
+            quote = text[j + 1] if dollar_quote else c
+            end = _quote_end(text, j + 2 if dollar_quote else j + 1, quote, ansi or quote == '"')
             if end > len(text):
                 out.append(text[j:])
                 break
-            segment = ("'" + _ansi_c(text[j + 2:end - 1]).replace("'", "'\"'\"'") + "'") if ansi else text[j:end]
+            if ansi:
+                segment = "'" + _ansi_c(text[j + 2:end - 1]).replace("'", "'\"'\"'") + "'"
+            else:
+                segment = text[j + 1:end] if dollar_quote else text[j:end]
             out.append(segment.translate(MARK))
             j = end
         else:
@@ -218,30 +225,53 @@ def _bash_marked(text):
     return "".join(out)
 
 
+def _brace_once(word):
+    """Return one flat comma-brace expansion in word, or None."""
+    left = word.find("{")
+    while left >= 0:
+        depth, right = 1, left + 1
+        while right < len(word) and depth:
+            depth += {"{": 1, "}": -1}.get(word[right], 0)
+            right += 1
+        if depth:
+            return None
+        body = word[left + 1:right - 1]
+        if left and word[left - 1] == "$":
+            left = word.find("{", right)
+            continue
+        if "," in body:
+            if "{" in body or "}" in body:
+                raise Unreadable("nested comma brace expansion")
+            return [word[:left] + arm + word[right:] for arm in body.split(",")]
+        left = word.find("{", right)
+    return None
+
+
 def _brace_expanded(text):
-    """Represent each unquoted comma brace expansion as the words Bash produces."""
-    separators = " \t\r\n;&|()"
-    for _ in range(MAX_DEPTH):
-        left = text.find("{")
-        while left >= 0:
-            right = text.find("}", left + 1)
-            if right < 0:
-                return text
-            body = text[left + 1:right]
-            if "," in body and "{" not in body and "\n" not in body:
-                start, end = left, right + 1
-                while start and text[start - 1] not in separators:
-                    start -= 1
-                while end < len(text) and text[end] not in separators:
-                    end += 1
-                prefix, suffix = text[start:left], text[right + 1:end]
-                words = [prefix + arm + suffix for arm in body.split(",")]
-                text = text[:start] + " ".join(words) + text[end:]
+    """Represent each unquoted comma brace expansion, one shell word at a time."""
+    pieces = re.split(r"([ \t\r;&|()]+)", text)
+    expanded_size = 0
+    for k in range(0, len(pieces), 2):
+        words, changed = [pieces[k]], False
+        while True:
+            out = []
+            for word in words:
+                expansion = _brace_once(word)
+                if expansion is None:
+                    out.append(word)
+                else:
+                    changed = True
+                    out.extend(expansion)
+            size = sum(map(len, out)) + max(0, len(out) - 1)
+            if changed and expanded_size + size > MAX_BRACE_OUTPUT:
+                raise Unreadable("brace expansion output exceeds 65536 characters")
+            words = out
+            if all(_brace_once(word) is None for word in words):
                 break
-            left = text.find("{", left + 1)
-        else:
-            return text
-    raise Unreadable("more than eight brace expansions")
+        if changed:
+            expanded_size += sum(map(len, words)) + max(0, len(words) - 1)
+            pieces[k] = " ".join(words)
+    return "".join(pieces)
 
 
 def _parts(tokens, reserved=False):
@@ -266,7 +296,7 @@ def _env_split_option(opt):
     return opt.startswith("-") and "S" in opt[1:]
 
 
-def _command(part):
+def _command(part, check_env_split=True):
     """The part's command word (its last path segment) and arguments, prefixes dropped."""
     i = 0
     while i < len(part):
@@ -282,7 +312,7 @@ def _command(part):
             i += 1
             if opt == "--":
                 break
-            if name == "env" and _env_split_option(opt):
+            if check_env_split and name == "env" and _env_split_option(opt):
                 raise Unreadable(f"env {opt}")
             if "=" not in opt and opt in PREFIXES[name]:
                 i += 1
@@ -309,18 +339,16 @@ def simple_commands(text, depth=0):
     tokens = _tokens(text)
     parts = list(_parts(tokens))
     marked = _bash_marked(shell_text).replace("\n", " ; ").replace("`", " ; ")
-    bash_texts = [marked]
-    expanded = _brace_expanded(marked)
-    if expanded != marked:
-        bash_texts.append(expanded)
+    bash_texts = [_brace_expanded(marked)]
     seen = set(map(tuple, parts))
-    for part in _parts(tokens if bash_texts == [text] else _tokens(" ; ".join(bash_texts)), reserved=True):
+    for part in _parts(_tokens(" ; ".join(bash_texts)), reserved=True):
         part = [word.translate(UNMARK) for word in part]
+        _command(part)  # env -S is unreadable only in text outside here-doc bodies
         if tuple(part) not in seen:
             seen.add(tuple(part))
             parts.append(part)
     for part in parts:
-        word, args = _command(part)
+        word, args = _command(part, check_env_split=False)
         if word is None:
             continue
         if word in SHELLS:
@@ -436,7 +464,7 @@ def shell_reason(command):
             if word == "helm" and helm_reads_secret(args):
                 return ("this helm command reads Helm's release records, which Helm keeps in "
                         "Secrets: helm " + " ".join(args))
-    except Unreadable as error:
+    except Exception as error:
         return f"this command has shell text the hook does not read: {error}"
     return None
 
