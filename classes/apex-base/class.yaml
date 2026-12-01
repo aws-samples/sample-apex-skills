@@ -87,7 +87,8 @@ evals:
 # entry into the plugin (plugins/apex/hooks/hooks.json, kiro/apex-hooks.json).
 # `id` is the entry's stable key: it names the rule the hook backs (the Stop
 # gate's id names the hook; it backs two rules) and the entry's switch, so it
-# does not change. In hooks.json each command is shell form: python3 "${CLAUDE_PLUGIN_ROOT}/hooks/<class>/<hook>/<file>" --mode
+# does not change. In hooks.json each command is shell form: python3
+# "${CLAUDE_PLUGIN_ROOT}/hooks/<class>/<hook>/<file>" --mode
 # <mode> --id <id>. The switch is a plugin userConfig boolean keyed by the `id`
 # with every . and - as _ (apex_no_secrets), default `enabled`; Claude Code
 # exports it to the hook as CLAUDE_PLUGIN_OPTION_<KEY>, uppercased
