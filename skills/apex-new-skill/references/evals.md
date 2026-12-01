@@ -22,7 +22,7 @@ cd ../..
 
 This copies `misc/evals/_template/` to `misc/evals/<name>/` (`README.md`, `triggering.json`, `evals.json`, `.skilleval.yaml`, `files/`) and replaces `<REPLACE>` with the skill name. With `SIBLINGS=` it also writes one placeholder bullet per sibling into the README's SIBLING_MAP block.
 
-The template's `.skilleval.yaml` sets `artifact: 0.25` in `weights`. A skill with no `outputs/` turns the artifact layer off and drops its weight, as `misc/evals/apex-new-skill/.skilleval.yaml` does (`artifact:` `enabled: false`, and no artifact key in `weights`).
+The template's `.skilleval.yaml` sets `artifact: 0.25` in `weights`. A skill whose eval runs write no files turns the artifact layer off and drops its weight, as `misc/evals/apex-new-skill/.skilleval.yaml` does (`artifact:` `enabled: false`, and no artifact key in `weights`).
 
 ## 2. triggering.json
 

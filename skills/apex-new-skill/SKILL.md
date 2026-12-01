@@ -1,6 +1,6 @@
 ---
 name: apex-new-skill
-description: "Adds a new skill, or a class change, to the APEX skills repository (aws-samples/sample-apex-skills) end to end: reads the repo's classes and class tree to pick the skill's classes, writes SKILL.md front matter and body, drafts its SKILL_META line, authors the eval set and sibling-map updates, regenerates the docs with the repo's generators, runs the checks CI runs, drafts the ADR, the design-doc note and the fact check, asks before drafting a blog, then prepares the branch, explicit-path commit and pull request. Use when someone wants to contribute, add, onboard or submit a new skill to this repo, change a class under classes/, asks how to open a pull request for a new skill, or needs to retrofit a skill that landed without its eval set. Not for using the APEX skills on an EKS or ECS workload (use the matching skill), not for drafting or tuning skill content in general (use skill-creator), not for a doc sync alone (use update-docs), and not for editing vendored skills synced from upstream."
+description: "Adds a new skill, or a class change, to the APEX skills repository (aws-samples/sample-apex-skills) end to end: reads the repo's classes and class tree to pick the skill's classes, writes SKILL.md front matter, drafts its SKILL_META line, authors the eval set and sibling-map updates, regenerates the docs with the repo's generators, runs the checks CI runs, drafts the ADR, the design-doc note and the fact check, asks before drafting a blog, then prepares the branch, explicit-path commit and pull request. Use when someone wants to contribute, add, onboard or submit a new skill to this repo, change a class under classes/, asks how to open a pull request for a new skill, or needs to retrofit a skill that landed without its eval set. Not for using the APEX skills on an EKS or ECS workload (use the matching skill), not for drafting or tuning skill content in general (use skill-creator), not for a doc sync alone (use update-docs), and not for editing vendored skills synced from upstream."
 ---
 
 # Add a skill or a class change to the APEX repo
@@ -101,7 +101,7 @@ git ls-files --others skills/<name>/
 git add skills/<name>/SKILL.md skills/<name>/references/<file>.md
 ```
 
-Then run each Steward `generators` entry's `run` command whose status is `exists`, in order (in a class change this includes the class sync, `python3 misc/sync-classes.py`), and confirm the wrapper page exists:
+Then run each Steward `generators` entry's `run` command whose status is `exists`, in order. For a skill that names classes, and in a class change, run the class sync, `python3 misc/sync-classes.py`, first and stage what it writes, then the other `exists` generators in order (as `.github/workflows/class-sync.yml` does). Then confirm the wrapper page exists:
 
 ```bash
 ls misc/website/docs/skills/*/<name>/index.md   # must exist; if not, the skill was not staged
@@ -120,7 +120,7 @@ DevOps Agent port: whenever you create or update a skill, check in this order:
 
 ## Step 6: Run the checks
 
-Run every check in [references/repo-checks.md](references/repo-checks.md), section "Checks", plus each Steward generator's `check` command and `python3 -B classes/steward/scripts/run_checks.py`, which runs each class check with status `exists` on every skill that names classes, through each class's parents, and exits 1 on any fail. A skill with no `metadata.apex-classes` gets no class check. Fix until each exits 0; a failure in a file this change did not touch is reported to the contributor, not fixed here. These are among the commands the `docs-sync` and `evals` CI jobs run.
+Run every check in [references/repo-checks.md](references/repo-checks.md), section "Checks", plus each Steward generator's `check` command and `python3 -B classes/steward/scripts/run_checks.py`, which runs each class check with status `exists` on every skill that names classes, through each class's parents, and exits 1 on any fail or error. A skill with no `metadata.apex-classes` gets no class check: `0 checks on 0 skills` means nothing was checked. The version check reads the committed skill, so commit locally on the feature branch first (the push still waits for the contributor). Fix until each exits 0; a failure in a file this change did not touch is reported to the contributor, not fixed here. These are among the commands the `docs-sync` and `evals` CI jobs run; `run_checks.py` is what the `class-checks` job runs.
 
 ## Step 7: Record the decision
 

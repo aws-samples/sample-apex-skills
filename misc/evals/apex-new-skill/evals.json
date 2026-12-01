@@ -346,7 +346,7 @@
         {
           "type": "must-contain",
           "pattern": "metadata\\.version",
-          "context": "Must name the version field apex-base requires",
+          "context": "Must name the metadata.version field",
           "source": "skills/apex-new-skill/SKILL.md, step 3",
           "flags": ""
         },

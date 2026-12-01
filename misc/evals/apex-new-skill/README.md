@@ -21,7 +21,7 @@ The discriminator: getting a new or retrofitted skill into this repository (its 
 
 ## Live-MCP caveat
 
-No `evals.json` task needs a live cluster, MCP server or AWS credentials; all are `"live_only": false`. The task evals need repo fixtures (`classes/*/class.yaml`, `docs/adr/`, `misc/update-pages.sh`), and every eval lists them from files/shared/. The triggering runner links the skill folder to the real checkout (`misc/evals/scripts/run_triggering.py`), so a run may still read them there, and results can depend on that checkout.
+No `evals.json` task needs a live cluster, MCP server or AWS credentials; all are `"live_only": false`. Each eval stages these repo fixtures from files/shared/: `classes/*/class.yaml`, the `docs/adr/` records and README, and `misc/update-pages.sh`. Nothing else is staged: not `docs/design/skill-design.md`, `misc/update-skills-references.sh` or `CONTRIBUTING.md`, which the skill also reads, nor `classes/apex-base/rules.md`, which eval 4's change edits. Knowledge assertions also read the fixture files a run edits, so a knowledge score on these evals does not show the answer alone met them. The triggering runner links the skill folder to the real checkout (`misc/evals/scripts/run_triggering.py`), so a run may still read them there, and results can depend on that checkout.
 
 ## How to run
 
