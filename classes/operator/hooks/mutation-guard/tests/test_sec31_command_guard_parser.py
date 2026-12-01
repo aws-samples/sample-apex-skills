@@ -38,6 +38,7 @@ UNREADABLE_BYPASSES = {
     "brace_sequence_plus_command": "kube{c..c..+1}tl delete pod x",
     "brace_sequence_plus_number": "ec{+2..2}",
     "heredoc_operators_65": "echo " + "<<a " * 65,
+    "heredoc_operators_split_80": "bash -c '" + "<<a " * 40 + "'; bash -c '" + "<<a " * 40 + "'",
 }
 
 GUARD_BYPASSES = {
@@ -149,6 +150,7 @@ LINEAR_SCAN_SUFFIXES = {
     "heredoc_open_quote_backslash_1000": '<<"' + "\\!" * 1000,
     "heredoc_operators_4000": '<<"' * 4000,
     "heredoc_long_words_64": '<<"' * 64 + "x" * 400000,
+    "heredoc_nested_substitutions_8": '"$(' * 8 + ("<<" + "x" * 20) * 64 + ')"' * 8,
 }
 TIME_LIMIT_SECONDS = 1.5
 BOUND_ABOVE_65536 = "echo " + "{a,b}" * 13

@@ -243,8 +243,8 @@ def _heredoc_at(text, start, budget):
     if not found:
         return None
     dash, delimiter_word = found
-    budget[0] -= len(delimiter_word)
-    if budget[0] < 0:
+    budget[1] -= len(delimiter_word)
+    if budget[1] < 0:
         raise Unreadable(f"here-document words exceed {MAX_HEREDOC_WORK} characters")
     joined, single_quoted, k = [], False, 0
     while k < len(delimiter_word):
@@ -266,9 +266,10 @@ def _heredoc_at(text, start, budget):
     return (words[0], bool(dash)) if len(words) == 1 else None
 
 
-def _bash_marked(text, substitution_scan=False):
+def _bash_marked(text, substitution_scan=False, heredoc_budget=None):
     """Text after Bash quoting, comments, and here-doc bodies are read."""
-    out, pending, j, heredocs, budget = [], [], 0, 0, [MAX_HEREDOC_WORK]
+    out, pending, j = [], [], 0
+    budget = [MAX_HEREDOCS, MAX_HEREDOC_WORK] if heredoc_budget is None else heredoc_budget
     while j < len(text):
         c = text[j]
         if c == "\n" and pending:
@@ -291,8 +292,8 @@ def _bash_marked(text, substitution_scan=False):
             out.append("<<<")
             j += 3
         elif text.startswith("<<", j):
-            heredocs += 1
-            if heredocs > MAX_HEREDOCS:
+            budget[0] -= 1
+            if budget[0] < 0:
                 raise Unreadable(f"more than {MAX_HEREDOCS} here-document operators")
             heredoc = _heredoc_at(text, j, budget)
             if heredoc:
@@ -471,7 +472,7 @@ def _command(part, check_env_split=True):
         raise Unreadable("brace sequence in a possible command word")
     return name, part[i + 1:]
 
-def simple_commands(text, depth=0, brace_budget=None):
+def simple_commands(text, depth=0, brace_budget=None, heredoc_budget=None):
     """Yield (command word, arguments) for each simple command in a shell string.
 
     Splits on ; & | ( ) { } ! and newlines, checks $(...) and backtick bodies, the
@@ -482,10 +483,13 @@ def simple_commands(text, depth=0, brace_budget=None):
         return
     if brace_budget is None:
         brace_budget = [MAX_BRACE_OUTPUT, MAX_BRACE_WORK]
+    if heredoc_budget is None:
+        heredoc_budget = [MAX_HEREDOCS, MAX_HEREDOC_WORK]
     shell_text = text
-    marked = _bash_marked(shell_text)
+    marked = _bash_marked(shell_text, heredoc_budget=heredoc_budget)
+    # The same text again: its here-documents were charged in the pass above.
     for body in _subst_bodies(_bash_marked(shell_text, substitution_scan=True)):
-        yield from simple_commands(body, depth + 1, brace_budget)
+        yield from simple_commands(body, depth + 1, brace_budget, heredoc_budget)
     text = text.replace("\n", " ; ").replace("`", " ; ")
     parts = list(_parts(_tokens(text)))
     marked = marked.replace("\n", " ; ").replace("`", " ; ")
@@ -504,10 +508,10 @@ def simple_commands(text, depth=0, brace_budget=None):
             for k, a in enumerate(args):
                 if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", a):
                     if k + 1 < len(args):
-                        yield from simple_commands(args[k + 1], depth + 1, brace_budget)
+                        yield from simple_commands(args[k + 1], depth + 1, brace_budget, heredoc_budget)
                     break
         elif word == "eval":
-            yield from simple_commands(" ".join(args), depth + 1, brace_budget)
+            yield from simple_commands(" ".join(args), depth + 1, brace_budget, heredoc_budget)
         else:
             yield word, args
 
