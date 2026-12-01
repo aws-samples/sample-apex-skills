@@ -39,6 +39,7 @@ sys.path.insert(0, SCRIPTS_DIR)
 
 import artifact_validation  # noqa: E402
 import generate_eval_manifest as gem  # noqa: E402
+import knowledge_assertions  # noqa: E402
 import process_assertions  # noqa: E402
 import parse_trajectory  # noqa: E402
 import regression  # noqa: E402
@@ -215,6 +216,68 @@ class ToolArgsSchemaCheck(unittest.TestCase):
                          schema={"type": "not-a-type"})
         self.assertFalse(res.passed)
         self.assertIn("calls match schema", res.evidence)
+
+
+class KnowledgePatternCheck(unittest.TestCase):
+    """validate_assertion compiles a flat assertion's pattern or patterns with
+    its flags, so a bad one fails that assertion instead of raising in
+    evaluate. Compiling a group child's pattern is left open, pending a
+    decision; until then a child's pattern, patterns and flags are not
+    compiled, so a bad one can still raise when evaluate reaches it."""
+
+    def err(self, **assertion):
+        return knowledge_assertions.validate_assertion(dict(assertion, source="SKILL.md:1"))
+
+    def test_bad_regex_is_rejected(self):
+        self.assertIn("Invalid pattern", str(self.err(type="regex-match", pattern="(")))
+
+    def test_non_str_pattern_is_rejected(self):
+        self.assertIn("Invalid pattern", str(self.err(type="must-contain", pattern=1)))
+
+    def test_non_str_patterns_item_is_rejected(self):
+        self.assertIn("Invalid pattern",
+                      str(self.err(type="must-contain-one-of", patterns=["a", 1])))
+
+    def test_bad_flags_are_rejected(self):
+        self.assertIn("Invalid pattern",
+                      str(self.err(type="must-contain", pattern="a", flags=1)))
+
+    def test_overflow_repeat_is_rejected(self):
+        self.assertIn("Invalid pattern",
+                      str(self.err(type="regex-match", pattern="a{4294967296}")))
+
+    def test_deeply_nested_pattern_is_rejected(self):
+        # 1000 nested groups raise RecursionError in re.compile at the default
+        # recursion limit of 1000 (checked on Python 3.9.16 and 3.15.2).
+        deep = "(" * 1000 + ")" * 1000
+        self.assertIn("Invalid pattern",
+                      str(self.err(type="regex-match", pattern=deep)))
+
+    def test_group_child_bad_when_parent_matches_is_rejected(self):
+        # A too-large repeat raises OverflowError and 1000 nested groups raise
+        # RecursionError in re.compile; both must come back as an error string.
+        for wpm in ("a{4294967296}", "(" * 1000 + ")" * 1000):
+            group = {"group": "g", "assertions": [
+                {"type": "must-contain", "pattern": "a", "source": "SKILL.md:1"},
+                {"type": "must-contain", "pattern": "b", "source": "SKILL.md:1",
+                 "when_parent_matches": wpm}]}
+            self.assertIn("invalid 'when_parent_matches' regex",
+                          str(knowledge_assertions.validate_assertion(group)))
+
+    def test_clean_entry_scores_beside_a_bad_one(self):
+        clean = {"type": "must-contain-one-of", "patterns": ["x", "b"], "flags": "",
+                 "source": "SKILL.md:1"}
+        self.assertIsNone(knowledge_assertions.validate_assertion(clean))
+        bad = {"type": "regex-match", "pattern": "(", "source": "SKILL.md:1"}
+        res = knowledge_assertions.evaluate("abc", [clean, bad])
+        self.assertEqual([r.passed for r in res.results], [True, False])
+        self.assertIn("Invalid pattern", res.results[1].evidence)
+
+    def test_group_child_bad_regex_still_raises(self):
+        group = {"group": "g", "assertions": [
+            {"type": "must-contain", "pattern": "(", "source": "SKILL.md:1"}]}
+        with self.assertRaises(re.error):
+            knowledge_assertions.evaluate("abc", [group])
 
 
 class StagedFixturesNotGraded(unittest.TestCase):
