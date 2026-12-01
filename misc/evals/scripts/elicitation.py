@@ -62,7 +62,7 @@ _INLINE_OR_URL = re.compile(r"`[^`\n]*`|https?://\S*[^\s?.,)>]")
 _CLOSING_OFFER = re.compile(r"^(want me to|would you like me to|do you want me to)\b", re.IGNORECASE)
 # A sentence ends at "?" or "!" and whitespace, at "." and whitespace before a
 # capital, or at a line end, so "main.tf", "1.31" and "e.g. tags" (lowercase
-# after the ".") stay inside.
+# after the ".") stay inside; leading "*", "_", "-" or ">" is skipped.
 _SENTENCE_END = re.compile(r"(?<=[?!])\s+|(?<=\.)\s+(?=[A-Z])|\n")
 
 
