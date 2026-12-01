@@ -1,6 +1,7 @@
-# Advisor / Knowledge: skills that advise and ship nothing that runs.
+# Advisor / Knowledge: skills that advise and ship no runnable of their own.
 # Built because its four members (eks-best-practices, eks-genai,
-# eks-platform-engineering, ecs-genai) share that: no tools/ or scripts/,
+# eks-platform-engineering, ecs-genai) share that: they ship no tools/ or
+# scripts/ of their own (a script a parent class copies in does not count),
 # and in SKILL.md no shell fence and no aws command line (read at
 # sample-apex-skills 9157fe03).
 
@@ -9,10 +10,17 @@ parents: [platform]
 
 checks:
   - id: no-shipped-runnables
-    what: "The member ships no tools/ or scripts/; its SKILL.md holds no shell fence or command line to run; every line in references/ that changes a cluster or account (read by hand, not by a verb regex: a line counts when it holds a command, in a fence or a code span, that it tells the reader to run, and the command changes a cluster, an account, a cluster host or the Git repository a cluster syncs from; a line that only names, describes or forbids a command does not) is marked customer-run, in one of three forms: the marker on the line above a fence, at the end of the line, or on a blockquote line above a quoted fence. `aws eks update-kubeconfig` is exempt (apex.read-only-unless-confirmed)"
+    what: "The member's own files hold no tools/ or scripts/ (a script a parent class copies into it does not count); its SKILL.md holds no shell fence or command line to run; every line in references/ that changes a cluster or account (read by hand, not by a verb regex: a line counts when it holds a command, in a fence or a code span, that it tells the reader to run, and the command changes a cluster, an account, a cluster host or the Git repository a cluster syncs from; a line that only names, describes or forbids a command does not) is marked customer-run, in one of three forms: the marker on the line above a fence, at the end of the line, or on a blockquote line above a quoted fence. `aws eks update-kubeconfig` is exempt (apex.read-only-unless-confirmed)"
     status: planned
 
 # Opt-in PreToolUse hooks; the fields are described in apex-base/class.yaml.
+# The switch rule as it stands: the entry's switch is the plugin userConfig
+# boolean advisor_no_side_effects (its `id` with every . and - as _), off by
+# default, exported as CLAUDE_PLUGIN_OPTION_ADVISOR_NO_SIDE_EFFECTS. The
+# script reads it: absent, off; true or false in any case; false, no
+# decision; any other value blocks. On Codex the user sets it in the
+# environment Codex starts with; Kiro reads the entry's own `enabled`.
+# `title` and `description` name the switch.
 # This entry runs operator's script in block mode, and is switched on and off
 # apart from operator's ask-mode entry.
 hooks:
@@ -22,6 +30,8 @@ hooks:
     script: ../operator/hooks/mutation-guard/mutation_guard.py
     mode: block
     enabled: false
+    title: "Mutation guard, block"
+    description: "Block every cloud or cluster write"
     matchers:
       claude-code: "^(Bash|use_aws|mcp__.*)$"
       codex: "^(Bash|use_aws|mcp__.*)$"

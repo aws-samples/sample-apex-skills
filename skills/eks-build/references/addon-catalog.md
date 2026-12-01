@@ -74,7 +74,7 @@ eks_addons:
 
 EKS managed addons (EBS CSI, EFS CSI, FSx CSI, Mountpoint S3 CSI, CloudWatch) use **Pod Identity** instead of IRSA. IAM roles are created by `terraform-aws-modules/eks-pod-identity/aws` modules. Associations are **separate `aws_eks_pod_identity_association` resources** -- not inline in addon config -- except EBS CSI (below).
 
-When `permissions_boundary` is set in `cluster.yaml`, pass it only to the add-on roles the customer named in question 30; input names per module: [baseline-defaults.md](baseline-defaults.md#permissions-boundary-optional).
+When `permissions_boundary` is set in `cluster.yaml`, pass it only to the add-on roles the customer named in the boundary question (SKILL.md, Step 1: Gather Requirements); input names per module: [baseline-defaults.md](baseline-defaults.md#permissions-boundary-optional).
 
 **EBS CSI is the exception:** pass its role in the add-on entry's `pod_identity_association` (an input of the `terraform-aws-modules/eks` 21.29.0 `addons` map), so EKS creates the association with the add-on. The `addons = ...` line goes in the wrapper's call to the eks module, and the wrapper's input stays `type = any` (a typed `map(object({...}))` silently drops every attribute it does not list, such as `before_compute` and `configuration_values`). Pass the role in the entry only when addons.yaml enables EBS CSI, so leaving EBS out neither fails with Invalid index nor turns EBS on. In a targeted first apply that created the add-on without its separate association, the controller pods started with no credentials, crash-looped on `no EC2 IMDS role found`, and were not recreated when the association was added later, so the add-on stayed CREATING. The module's add-on `for_each` keys are the add-on names, so the unknown role ARN in the value does not block the plan.
 
@@ -87,7 +87,7 @@ module "ebs_csi_pod_identity" {
   use_name_prefix = false
   attach_aws_ebs_csi_policy  = true
   aws_ebs_csi_policy_name    = "${local.cluster_config.name}-EBS_CSI"  # Avoid cross-project collision
-  permissions_boundary_arn   = try(local.cluster_config.permissions_boundary, null)  # only if the customer named this role in question 30
+  permissions_boundary_arn   = try(local.cluster_config.permissions_boundary, null)  # only if the customer named this role in the boundary question (SKILL.md, Step 1: Gather Requirements)
   tags = local.tags
 }
 
@@ -239,7 +239,7 @@ module "my_addon" {
   set    = try(var.custom_addons_config.my_addon.set, [])
   tags   = var.tags
 
-  role_permissions_boundary_arn = var.permissions_boundary  # used when create_role = true; only if the customer named this role in question 30
+  role_permissions_boundary_arn = var.permissions_boundary  # used when create_role = true; only if the customer named this role in the boundary question (SKILL.md, Step 1: Gather Requirements)
 }
 ```
 

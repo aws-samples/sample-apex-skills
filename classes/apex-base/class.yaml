@@ -13,7 +13,7 @@ name: apex-base
 parents: []
 
 # Members whose text today conflicts with a rule here, and who changes it
-# (read at sample-apex-skills origin/main 7efa0776):
+# (read at sample-apex-skills origin/main 0fecaa7c):
 # - eks-recon reads Secret objects for Helm releases (`helm list` and the
 #   owner=helm Secret fallback, references/addons.md, agents/addons-recon.md)
 #   and the Prometheus config (references/observability.md); it moves to
@@ -26,8 +26,9 @@ parents: []
 # - eks-operation-review (owner-held, vendored) needs the EKS MCP
 #   Server and reads Secret key names in check 3.1
 #   (references/access-identity.md): its owner changes it. Issue 189
-#   (open, checked on 2026-11-16) tracks the MCP hard-halt; its Secret item
-#   keeps the names-only read, so the Secret clause has no issue yet.
+#   (open, checked on 2026-11-30) tracks the MCP hard-halt and, since
+#   2026-11-16, the Secret clause: check 3.1's key-name scan lists whole
+#   Secrets, so it is a Secret read.
 # - The router's runbooks hold 16 `../../../<skill>/` paths, against
 #   apex.no-path-into-another-skill, all in the vendored eks-operation-review
 #   runbook (aws-samples/sample-apex-skills#520).
@@ -35,8 +36,6 @@ parents: []
 #   runbook (SKILL.md:18, UPSTREAM.md:20), against
 #   apex.no-path-into-another-skill: its owner changes it.
 # - eks-platform-engineering pauses an ArgoCD sync "only after the user confirms" (SKILL.md, Guardrails), short of apex.read-only-unless-confirmed; it changes in step 5.
-# The router's `helm list` is replaced in this piece (skills/apex/SKILL.md,
-# shared rule 1).
 
 # Deterministic checks one CI script runs on every member.
 # status "exists" names today's command; "planned" is not built yet.
@@ -86,9 +85,10 @@ evals:
 # Opt-in PreToolUse hooks. Each entry is one hook with its own switch
 # (`enabled`, off as shipped) and its own `mode`; the class sync writes each
 # entry into the plugin (plugins/apex/hooks/hooks.json, kiro/apex-hooks.json).
-# `id` is the entry's stable key: it names the rule the hook backs and the
-# entry's switch, so it does not change. In hooks.json each command is shell
-# form: python3 "${CLAUDE_PLUGIN_ROOT}/hooks/<class>/<hook>/<file>" --mode
+# `id` is the entry's stable key: it names the rule the hook backs (the Stop
+# gate's id names the hook; it backs two rules) and the entry's switch, so it
+# does not change. In hooks.json each command is shell form: python3
+# "${CLAUDE_PLUGIN_ROOT}/hooks/<class>/<hook>/<file>" --mode
 # <mode> --id <id>. The switch is a plugin userConfig boolean keyed by the `id`
 # with every . and - as _ (apex_no_secrets), default `enabled`; Claude Code
 # exports it to the hook as CLAUDE_PLUGIN_OPTION_<KEY>, uppercased
@@ -98,7 +98,8 @@ evals:
 # Codex starts with. Kiro takes each entry's own "enabled", so its commands
 # carry no --id. `script` is
 # relative to this folder. `matchers` holds one tool-name pattern per harness.
-# A hook backs the rule its `id` names; it is a guardrail, not a guarantee.
+# A hook backs the rule its `id` names (the Stop gate's id names the hook; it
+# backs two rules); it is a guardrail, not a guarantee.
 hooks:
   - id: apex.no-secrets
     what: "Block Kubernetes Secret reads: kubectl and helm reads, and EKS MCP Server reads of kind Secret. AWS Secrets Manager is the aws-core plugin's hook"
@@ -106,6 +107,8 @@ hooks:
     script: hooks/secret-deny/secret_deny.py
     mode: block
     enabled: false
+    title: "Secret deny"
+    description: "Block Kubernetes Secret reads through kubectl, helm and the EKS MCP Server"
     matchers:
       claude-code: "^(Bash|mcp__.*)$"
       codex: "^(Bash|mcp__.*)$"

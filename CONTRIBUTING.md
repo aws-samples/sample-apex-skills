@@ -300,6 +300,8 @@ Steps:
 6. Fan out: add the routing row in [`skills/apex/SKILL.md`](skills/apex/SKILL.md) and any hand-written catalogue (the skill's `LINES` entry in `misc/website/src/components/skillCatalog.ts`, without which it shows under "Set up and extend"; a new AWS DevOps Agent port also needs its name in `PORTS` in `misc/website/src/components/skillSearch.ts`), then run `./misc/update-all-references.sh` (it regenerates `skills/README.md` and the README tables; never edit those blocks by hand) and `./misc/update-pages.sh`, after adding the skill's `SKILL_META` line in `misc/update-pages.sh` (title, summary under 160 characters, and group: one of the README headings in `README_GROUPS` in `misc/update-skills-references.sh`). `git add` the new files first: `update-pages.sh` reads the git index (`git ls-files`) and skips untracked files.
 7. Package with skill-creator's script: `(cd skills/skill-creator && python3 -m scripts.package_skill ../<name> "$(mktemp -d)")`, run as a module (it imports `scripts.quick_validate`) with an output directory outside the repo; never commit the `.skill` file.
 
+A skill joins a class by naming it in `metadata.apex-classes` in its SKILL.md frontmatter: while APEX v2 is being built, a skill in no class is accepted, and before v2 is released every skill is in a class.
+
 ### Pre-PR checklist for new skills
 
 Verify each item before opening the PR.

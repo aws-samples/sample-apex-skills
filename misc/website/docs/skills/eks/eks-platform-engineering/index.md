@@ -118,7 +118,7 @@ The platform's `appmod-service` component defaults to an **Argo Rollouts canary*
 
 A platform you can't measure is a platform you can't justify. Track the four **DORA** metrics — deployment frequency, lead time for changes, change failure rate, recovery time — with **Apache DevLake** ingesting signals from Argo Workflows/Rollouts and GitLab, visualized in Grafana. Measurement is zero-overhead: it's wired in when a team onboards via Backstage.
 
-Pair delivery metrics with **cost visibility (showback):** attribute spend per team/tenant and surface it in the portal so each team sees what its workloads cost. DORA tells you how *fast* you ship; showback tells you what it *costs* to run. Cluster-level cost levers (Spot, Graviton, right-sizing, Karpenter consolidation) live in `eks-best-practices` (`cost-optimization.md`).
+Pair delivery metrics with **cost visibility (showback):** attribute spend per team/tenant and surface it in the portal so each team sees what its workloads cost. DORA tells you how *fast* you ship; showback tells you what it *costs* to run. Cluster-level cost levers (Spot, Graviton, right-sizing, Karpenter consolidation) live in the `eks-best-practices` skill (its cost optimization guidance).
 
 Framework and dashboards: [references/measuring-success.md](references/measuring-success.md).
 
