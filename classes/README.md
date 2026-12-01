@@ -151,7 +151,7 @@ Each entry is one opt-in hook for the APEX plugin. The comment block in
 
 | Field | Meaning |
 |---|---|
-| `id` | Stable key: the rule it backs (the Stop gate backs two), and its switch |
+| `id` | Stable key: the rule it backs (the Stop gate's id names the hook; it backs two rules), and its switch |
 | `what` | What it blocks or asks |
 | `event` | The hook event, such as `PreToolUse` or `Stop` |
 | `script` | `hooks/<hook>/<file>.py`, or `../<class>/hooks/<hook>/<file>.py` for another class's script |
