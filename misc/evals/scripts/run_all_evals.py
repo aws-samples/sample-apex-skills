@@ -91,7 +91,7 @@ def hygiene_check(skill: str) -> Hygiene:
     skill_path = REPO_ROOT / "skills" / skill
     triggering_path = EVALS_ROOT / skill / "triggering.json"
     evals_path = EVALS_ROOT / skill / "evals.json"
-    sc_scripts = REPO_ROOT / "skills" / "skill-creator" / "scripts"
+    sc_scripts = EVALS_ROOT / "scripts" / "skill_creator" / "scripts"
 
     # A — quick_validate for frontmatter / 64-char name / 1024-char description.
     res = subprocess.run(
@@ -780,8 +780,8 @@ def _render_skill_detail(s: dict) -> list[str]:
 
     if m["unmatched_indices"]:
         out.append(
-            "**Unattributed negatives** (not found in sibling map — bucketed as `other`): "
-            + ", ".join(str(i) for i in m["unmatched_indices"])
+            "**Unattributed negatives** (1-indexed, not found in sibling map, bucketed as `other`): "
+            + ", ".join(str(i + 1) for i in m["unmatched_indices"])
         )
         out.append("")
 
@@ -992,7 +992,7 @@ def process_skill(
     if unmatched:
         hygiene.ok = False
         hygiene.warnings.append(
-            f"sibling map does not attribute negative indices: {unmatched}"
+            f"sibling map does not attribute negative indices (1-indexed): {[i + 1 for i in unmatched]}"
         )
 
     history = read_history(skill)

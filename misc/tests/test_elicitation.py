@@ -75,6 +75,45 @@ class DetectPendingQuestion(unittest.TestCase):
             "Should I pin it to https://example.com/v2?",
         )
 
+    def test_closing_offer_is_not_a_question(self):
+        text = "The design is ready.\n\nWant me to confirm the region?"
+        self.assertIsNone(detect_pending_question([_assistant(_text(text))]))
+
+    def test_closing_offer_with_a_choice_is_a_question(self):
+        text = "Plan ready.\n\nWould you like me to use Karpenter or managed node groups?"
+        self.assertEqual(
+            detect_pending_question([_assistant(_text(text))]),
+            "Would you like me to use Karpenter or managed node groups?",
+        )
+
+    def test_question_that_is_not_an_offer_still_counts(self):
+        text = "I can build this.\n\nWhich region should I deploy to?"
+        self.assertEqual(
+            detect_pending_question([_assistant(_text(text))]),
+            "Which region should I deploy to?",
+        )
+
+    def test_question_before_a_closing_offer_is_missed(self):
+        # The stated limit: only the paragraph's last question is read.
+        text = "Plan ready.\n\nWhich region? Want me to use defaults?"
+        self.assertIsNone(detect_pending_question([_assistant(_text(text))]))
+
+    def test_closing_offer_naming_a_file_is_not_a_question(self):
+        text = "The design is ready.\n\nWant me to write main.tf?"
+        self.assertIsNone(detect_pending_question([_assistant(_text(text))]))
+
+    def test_closing_offer_in_markdown_is_not_a_question(self):
+        text = "The design is ready.\n\n**Want me to deploy it?**"
+        self.assertIsNone(detect_pending_question([_assistant(_text(text))]))
+
+    def test_closing_offer_after_a_lead_in_is_read_as_a_question(self):
+        # The stated limit: the opener must start the sentence.
+        text = "The design is ready.\n\nGreat, would you like me to deploy it?"
+        self.assertEqual(
+            detect_pending_question([_assistant(_text(text))]),
+            "Great, would you like me to deploy it?",
+        )
+
     def test_question_mark_in_a_fenced_block_is_not_a_question(self):
         text = (
             "Here is the node group module:\n\n```hcl\n"

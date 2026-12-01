@@ -15,6 +15,15 @@ This repository includes third-party components under their own licenses.
 
 ---
 
+## skill-creator runner copy (misc/evals/scripts/skill_creator/)
+
+- **Source:** the vendored `skills/skill-creator/` above, at upstream sha `e4bb5d960d87126ff3b3a8af1a104b7db67560ba` (its `.vendor-sha` when copied).
+- **License:** Apache License 2.0 (see [`misc/evals/scripts/skill_creator/LICENSE.txt`](misc/evals/scripts/skill_creator/LICENSE.txt))
+- **Copyright:** Anthropic
+- **Files:** `scripts/__init__.py`, `scripts/quick_validate.py`, `scripts/aggregate_benchmark.py`, `scripts/package_skill.py` and `agents/grader.md`, copied once, unchanged, so the four pieces the eval runner uses (the `quick_validate` hygiene check, the benchmark aggregator, the packager and the grader prompt) do not change when a vendor sync updates `skills/skill-creator/`. `run_optimize.py` still runs the vendored `improve_description.py`, so a sync can still change it. The sync does not touch this copy. A change to a copied file is a modification under Apache 2.0 section 4(b): mark the file with a notice of the change and record it here.
+
+---
+
 ## terraform-skill
 
 - **Source:** https://github.com/antonbabenko/terraform-skill

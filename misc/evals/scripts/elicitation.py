@@ -59,6 +59,11 @@ class ElicitationConfig:
 # URL: a "?" in any of them is code or a query string, not a question.
 _FENCED = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", re.MULTILINE | re.DOTALL)
 _INLINE_OR_URL = re.compile(r"`[^`\n]*`|https?://\S*[^\s?.,)>]")
+_CLOSING_OFFER = re.compile(r"^(want me to|would you like me to|do you want me to)\b", re.IGNORECASE)
+# A sentence ends at "?" or "!" and whitespace, at "." and whitespace before a
+# capital, or at a line end, so "main.tf", "1.31" and "e.g. tags" (lowercase
+# after the ".") stay inside; leading "*", "_", "-" or ">" is skipped.
+_SENTENCE_END = re.compile(r"(?<=[?!])\s+|(?<=\.)\s+(?=[A-Z])|\n")
 
 
 def detect_pending_question(events: list[dict]) -> str | None:
@@ -76,11 +81,21 @@ def detect_pending_question(events: list[dict]) -> str | None:
     on blank lines with LF line ends, so CRLF text reads as one paragraph.
     The plain-text form is a heuristic: it misses a question followed by
     another paragraph, such as an options paragraph or a sign-off ("Let me
-    know and I'll generate the rest."), and counts a closing offer that ends
-    in "?" (such as "Want me to confirm?", the "confirm" false catch). It
-    also misses a question on a fence's closing line ("``` and which
-    region?"), and a fence of 4 or more backticks is closed early by an
-    inner ``` line, so a "?" in the rest of that block counts.
+    know and I'll generate the rest."). A closing offer (a last question
+    opening "Want me to", "Would you like me to" or "Do you want me to",
+    with no " or ") is not read as a question, so a real question phrased as
+    an offer with no choice in it is missed, and so is a real question that
+    comes before a closing offer in the same paragraph ("Which region? Want
+    me to use defaults?"). An offer after a lead-in ("Great, would you like
+    me to deploy it?"), one wrapped over two lines, one with an
+    abbreviation before a capital ("e.g. Terraform", "U.S. East") and one
+    after a `#` heading, a `+` bullet, a `1)` item or a `- [ ]` checkbox
+    are read as questions, and an offer with "OR" or "(or" in it is still read as an
+    offer, since the " or " test is case-sensitive and needs a space each
+    side. The heuristic also misses a question on a fence's
+    closing line ("``` and which region?"), and a fence of 4 or more
+    backticks is closed early by an inner ``` line, so a "?" in the rest of
+    that block counts.
     """
     for evt in reversed(events):
         if evt.get("type") != "assistant":
@@ -99,7 +114,14 @@ def detect_pending_question(events: list[dict]) -> str | None:
             if content.get("type") == "text" and (content.get("text") or "").strip():
                 text = _FENCED.sub("[code]", content["text"])
                 last = text.strip().split("\n\n")[-1].strip()
-                return last if "?" in _INLINE_OR_URL.sub("", last) else None
+                bare = _INLINE_OR_URL.sub("", last)
+                if "?" not in bare:
+                    return None
+                final_q = [s for s in _SENTENCE_END.split(bare) if "?" in s][-1]
+                final_q = final_q.lstrip("*_-> \t")
+                if _CLOSING_OFFER.match(final_q) and " or " not in final_q:
+                    return None
+                return last
         break
     return None
 
@@ -256,8 +278,7 @@ def run_multiturn_subject(
         if events:
             # Record the injected answer in events.jsonl, on the resumed turn's
             # first event. transcript.md shows it
-            # (run_task_evals.format_transcript); drive_c1's T5 check does
-            # not use it.
+            # (run_task_evals.format_transcript).
             events[0]["elicitation_answer"] = answer
         all_events.extend(events)
 

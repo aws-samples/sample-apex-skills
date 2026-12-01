@@ -1,7 +1,8 @@
 # misc/evals/Makefile — drives skill-creator eval machinery for all maintained skills.
 #
-# All module-mode scripts require cwd = skills/skill-creator/ (scripts/ is a Python
-# package with an empty __init__.py, so `python3 -m scripts.<name>` is mandatory).
+# All module-mode scripts require cwd = misc/evals/scripts/skill_creator/ (scripts/ is a Python
+# package with an empty __init__.py, so `python3 -m scripts.<name>` is mandatory), except
+# report-% (orphaned), which runs from skills/skill-creator/.
 # Recipes `cd` into that directory before invoking Python, and pass eval-set / output
 # paths as absolute paths ($(EVALS_ROOT)/…) so the cwd change is invisible to callers.
 #
@@ -20,6 +21,7 @@ EVALS_ROOT     := $(CURDIR)
 REPO_ROOT      := $(abspath $(CURDIR)/../..)
 SKILLS         := $(shell find $(EVALS_ROOT) -maxdepth 1 -mindepth 1 -type d ! -name 'workspace' ! -name '_template' ! -name 'scripts' ! -name 'history' ! -name 'setup' ! -name '.*' -printf '%f\n' | sort)
 SC_DIR         := $(REPO_ROOT)/skills/skill-creator
+SC_COPY        := $(EVALS_ROOT)/scripts/skill_creator
 
 # ---------- model / provider configuration ------------------------------------
 # PROVIDER selects how `claude -p` reaches a model:
@@ -156,7 +158,7 @@ list-skills:
 
 # ---------- A  quick_validate (deterministic; plain script-mode) --------------
 $(VALIDATE_T): validate-%:
-	python3 $(SC_DIR)/scripts/quick_validate.py $(REPO_ROOT)/skills/$*
+	python3 $(SC_COPY)/scripts/quick_validate.py $(REPO_ROOT)/skills/$*
 
 validate-all: $(VALIDATE_T)
 
@@ -196,7 +198,7 @@ $(BENCHMARK_T): benchmark-%:
 	  test -d "$$BENCHMARK_DIR" || \
 	    { echo "benchmark dir not found: $$BENCHMARK_DIR"; \
 	      echo "pass BENCHMARK_DIR=<dir> containing eval-*/…/grading.json"; exit 1; } ; \
-	  cd $(SC_DIR) && python3 -m scripts.aggregate_benchmark "$$BENCHMARK_DIR" \
+	  cd $(SC_COPY) && python3 -m scripts.aggregate_benchmark "$$BENCHMARK_DIR" \
 	    --skill-name $* \
 	    --skill-path $(REPO_ROOT)/skills/$*
 
@@ -216,7 +218,7 @@ $(REPORT_T): report-%:
 # ---------- G  package_skill (deterministic) ----------------------------------
 $(PACKAGE_T): package-%:
 	mkdir -p $(EVALS_ROOT)/$*/workspace
-	cd $(SC_DIR) && python3 -m scripts.package_skill $(REPO_ROOT)/skills/$* $(EVALS_ROOT)/$*/workspace
+	cd $(SC_COPY) && python3 -m scripts.package_skill $(REPO_ROOT)/skills/$* $(EVALS_ROOT)/$*/workspace
 
 # ---------- K  eval-viewer/generate_review --static (deterministic) -----------
 # Expects WORKSPACE to be a directory created by run_loop (orphaned — see D).
@@ -486,6 +488,7 @@ hygiene:
 
 # ---------- check-evals-coverage (every skills/*/ has a misc/evals/*/ entry) --
 # COVERAGE_EXEMPT: skills with no eval set yet, printed as exempt, not failed.
+# A skill leaves this list in the pull request that adds its eval set.
 COVERAGE_EXEMPT := dotnet-aws-ecs ecs-architect ecs-build ecs-devops ecs-genai \
                    ecs-observability ecs-operation-review ecs-recon ecs-security
 check-evals-coverage:

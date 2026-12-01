@@ -2698,9 +2698,10 @@ class ChangedSince(unittest.TestCase):
         self.assertEqual(self.selected(), ["a", "b", "c", "devops-agent-d"])
 
     def test_a_class_reader_or_skill_creator_script_change_selects_every_target(self):
-        """Each of these gated 0 of the keys before."""
+        """The first two gated 0 of the keys before they joined GATE_PATHS; the
+        copied skill_creator path was already gated by the misc/evals/scripts prefix."""
         for rel in ("classes/steward/scripts/run_checks.py", "misc/safe_frontmatter.py",
-                    "skills/skill-creator/scripts/aggregate_benchmark.py"):
+                    "misc/evals/scripts/skill_creator/scripts/aggregate_benchmark.py"):
             (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / rel).write_text("v2\n")
             head = self.commit(rel, rel)

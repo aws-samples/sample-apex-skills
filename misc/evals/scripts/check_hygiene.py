@@ -101,7 +101,7 @@ def main() -> int:
             _, _, unmatched = rae.build_index_to_sibling(sibling_entries, triggering)
             if unmatched:
                 warnings.append(
-                    f"sibling map does not attribute negative indices: {sorted(unmatched)}"
+                    f"sibling map does not attribute negative indices (1-indexed): {[i + 1 for i in unmatched]}"
                 )
 
         # --- New checks (errors = fail hygiene) ---
