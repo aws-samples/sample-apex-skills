@@ -100,7 +100,11 @@ class _RunnerCase(unittest.TestCase):
 
 
 class MalformedInputExitsTwo(_RunnerCase):
-    """Must fail on the unfixed runners: each raised, so the process exited 1."""
+    """Must fail on the unfixed runners: each raised, so the process exited 1.
+
+    One subtest differs: `{"evals": [{"id": 1, "knowledge_assertions": 5}]}`
+    writes no run dir, so the unfixed runner exits 2 with "no run data found"
+    and the subtest fails only on the file name in the line."""
 
     def test_knowledge_truncated_evals_json(self):
         self.write_evals('{"evals": [')
@@ -210,7 +214,7 @@ class OtherExitsUnchanged(_RunnerCase):
         self.assertEqual(len(lines), 1, lines)
 
     def test_unreadable_evals_json_is_not_caught(self):
-        # OSError is not a malformed input (plan 1.2), so no guard catches it.
+        # OSError is not a malformed input, so no guard catches it.
         (self.skill / "evals.json").mkdir()
         for layer in RUNNERS:
             with self.subTest(layer=layer):
