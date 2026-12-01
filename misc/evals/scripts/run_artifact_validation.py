@@ -58,7 +58,7 @@ def main() -> int:
     # The target's own cases and its classes' shared ones, as the task runner runs them.
     try:
         prompts = target_cases(target, include_live_only=True)
-    except ValueError as exc:
+    except (ValueError, AttributeError, KeyError, TypeError) as exc:
         print(f"[artifact] {args.skill}: {exc}", file=sys.stderr)
         return 2
 
@@ -93,10 +93,14 @@ def main() -> int:
         if not metadata_file.exists():
             continue
 
-        metadata = json.loads(metadata_file.read_text())
-        eval_id = metadata.get("eval_id")
-        if eval_id not in assertions_by_id:
-            continue
+        try:
+            metadata = json.loads(metadata_file.read_text())
+            eval_id = metadata.get("eval_id")
+            if eval_id not in assertions_by_id:
+                continue
+        except (ValueError, AttributeError, TypeError) as exc:
+            print(f"[artifact] {args.skill}: invalid {metadata_file}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
 
         rel = run_dir.relative_to(target["workspace"]) if run_dir.is_relative_to(target["workspace"]) else run_dir
 
