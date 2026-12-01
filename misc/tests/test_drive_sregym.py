@@ -371,7 +371,7 @@ class TestAttempt(Base):
         ctx.out.mkdir()
         with contextlib.redirect_stderr(io.StringIO()):
             summary = ds.run_batch(ctx, fxs, plan)
-        self.assertIn("baseline check failed", summary["batch_ended"])
+        self.assertIn("baseline check failed", summary["batch_ended"] or "")
         self.assertEqual(w.instances, 1)
 
     def test_control_attempt_skips_inject_wait_and_recover(self):
