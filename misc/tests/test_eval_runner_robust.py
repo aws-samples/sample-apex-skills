@@ -312,6 +312,13 @@ class KnowledgePatternCheck(unittest.TestCase):
         groups = [{"group": n, "weight": w, "assertions": [dict(flat, pattern=p)]}
                   for n, w, p in (("g", 5, "("), ("v", 0.5, "hello"))]
         self.assertAlmostEqual(knowledge_assertions.evaluate("hello world", [flat] + groups).pass_rate, 1 / 3)
+        # In the passed, failed and total counts an invalid group is one failed
+        # entry, whatever its child count: 9 passing flat entries plus a
+        # 10-child group with one bad child give 9 of 10.
+        big = {"group": "g", "weight": 0.5, "assertions": [
+            dict(flat, pattern="world") for _ in range(9)] + [dict(flat, pattern="(")]}
+        res = knowledge_assertions.evaluate("hello world", [flat] * 9 + [big])
+        self.assertEqual((res.passed, res.failed, res.total), (9, 1, 10))
 
 
 class StagedFixturesNotGraded(unittest.TestCase):
