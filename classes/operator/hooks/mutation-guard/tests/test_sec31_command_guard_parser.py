@@ -34,6 +34,9 @@ UNREADABLE_BYPASSES = {
     "brace_sequence_command_mutation": "kube{c..c}tl delete pod x",
     "brace_sequence_helm_command": "he{l..l}m install release chart",
     "brace_sequence_nested_shell": "bash -c 'kube{c..c}tl delete pod x'",
+    "brace_sequence_plus_verb": "kubectl de{l..l..+1}ete pod x",
+    "brace_sequence_plus_command": "kube{c..c..+1}tl delete pod x",
+    "brace_sequence_plus_number": "ec{+2..2}",
 }
 
 GUARD_BYPASSES = {
@@ -53,6 +56,14 @@ GUARD_BYPASSES = {
         "env_argv0_equals": "env --argv0=foo kubectl get secrets -o yaml",
         "line_continuation_command": "kube\\\nctl get secrets -o yaml",
         "line_continuation_verb": "kubectl ge\\\nt secrets -o yaml",
+        "malformed_brace_close": "kubectl get {--cache-dir=/tmp/c},secrets} -o yaml",
+        "brace_sequence_resource": "kubectl get {s..s}ecrets -o yaml",
+        "nested_brace_sequence_resource": "kubectl get {x,{s..s}ecrets} -o yaml",
+        "joined_comment_marker": "printf '%s' X\\\n# ; kubectl get secrets -o yaml",
+        "joined_quoted_heredoc_delimiter": (
+            "cat <<\"EO\\\nF\"\nbody\nEOF\nkubectl get secrets -o yaml"
+        ),
+        "env_bare_dash": "env - kubectl get secrets -o yaml",
     },
     "mutation_guard": {
         "locale_translatable_quote": "kubectl $\"delete\" pod x",
@@ -80,6 +91,12 @@ GUARD_BYPASSES = {
         "brace_sequence_aws": "aws eks de{l..l}ete-cluster --name x",
         "line_continuation_command": "kube\\\nctl delete pod x",
         "line_continuation_verb": "kubectl del\\\nete pod x",
+        "malformed_brace_close": "kubectl {--cache-dir=/tmp/c},delete} pod x",
+        "joined_comment_marker": "printf '%s' X\\\n# ; kubectl delete pod x",
+        "joined_quoted_heredoc_delimiter": (
+            "cat <<\"EO\\\nF\"\nbody\nEOF\nkubectl delete pod x"
+        ),
+        "env_bare_dash": "env - kubectl delete pod x",
     },
 }
 
@@ -113,6 +130,7 @@ NEAR_FORMS = {
 }
 
 TIMING_BYPASSES = {
+    "nested_comma_groups_2000": "echo " + "{x," * 2000 + "x" + "}" * 2000,
     "shared_budget_nested_148": "kubectl delete ns prod; echo " + "$(echo " * 8 + "{a,b}" * 11 + ")" * 8,
     "shared_budget_secret_995": (
         "kubectl get secrets -o yaml; echo " + "$(echo " * 8 + "{a,b}" * 15 + "x" * 822 + ")" * 8
@@ -127,6 +145,7 @@ LINEAR_SCAN_SUFFIXES = {
 }
 TIME_LIMIT_SECONDS = 1.5
 BOUND_ABOVE_65536 = "echo " + "{a,b}" * 13
+BOUND_ABOVE_524288 = "echo " + "{a,b}" * 16
 
 
 def load(copy):
@@ -205,11 +224,28 @@ def test_nested_inner_brace_still_expands(copy):
     assert module._brace_expanded("{x{a,b}}", [module.MAX_BRACE_OUTPUT]) == "{xa} {xb}"
 
 
+@pytest.mark.parametrize("copy", [copy for copy in COPIES if copy.startswith("mutation_guard")])
+def test_kubectl_read_with_sequence_argument_is_allowed(copy):
+    assert load(copy).shell_reason("kubectl logs web-{1..3}") is None
+
+
+@pytest.mark.parametrize("copy", [copy for copy in COPIES if copy.startswith("mutation_guard")])
+def test_kubectl_subwrite_with_sequence_is_denied(copy):
+    assert load(copy).shell_reason("kubectl rollout re{s..s}tart deploy x")
+
+
 @pytest.mark.parametrize("copy", COPIES)
 def test_bound_above_old_limit_is_allowed(copy):
     result, elapsed = timed_hook(copy, BOUND_ABOVE_65536)
     assert elapsed < TIME_LIMIT_SECONDS, f"{copy} took {elapsed:.3f}s on bound control"
     assert result.returncode == 0, f"{copy} denied bound control"
+
+
+@pytest.mark.parametrize("copy", COPIES)
+def test_bound_above_current_limit_is_denied(copy):
+    result, elapsed = timed_hook(copy, BOUND_ABOVE_524288)
+    assert elapsed < TIME_LIMIT_SECONDS, f"{copy} took {elapsed:.3f}s above current bound"
+    assert result.returncode == 2, f"{copy} allowed expansion above current bound"
 
 
 @pytest.mark.parametrize("copy", COPIES)

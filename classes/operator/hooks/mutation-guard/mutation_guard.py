@@ -80,8 +80,9 @@ import sys
 MAX_DEPTH = 8
 # Largest measured candidate whose worst nested case stays below one second.
 MAX_BRACE_OUTPUT = 524288
+MAX_BRACE_WORK = 524288
 ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-BRACE_SEQUENCE = re.compile(r"\{(?:-?\d+\.\.-?\d+|[A-Za-z]\.\.[A-Za-z])(?:\.\.-?\d+)?\}")
+BRACE_SEQUENCE = re.compile(r"\{(?:[+-]?\d+\.\.[+-]?\d+|[A-Za-z]\.\.[A-Za-z])(?:\.\.[+-]?\d+)?\}")
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # Prefix commands dropped before the command word, with their options that take a value.
 PREFIXES = {
@@ -186,8 +187,22 @@ def _heredoc_at(text, start):
     match = re.match(r"<<(-?)[ \t]*((?:\\.|'[^']*'|\"(?:\\.|[^\"])*\"|[^\s;&|()])+)", text[start:])
     if not match or text.startswith("<<<", start):
         return None
+    delimiter_word = match.group(2)
+    joined, single_quoted, k = [], False, 0
+    while k < len(delimiter_word):
+        if not single_quoted and delimiter_word.startswith("\\\n", k):
+            k += 2
+            continue
+        char = delimiter_word[k]
+        joined.append(char)
+        if char == "'":
+            single_quoted = not single_quoted
+        elif char == "\\" and not single_quoted and k + 1 < len(delimiter_word):
+            k += 1
+            joined.append(delimiter_word[k])
+        k += 1
     try:
-        words = shlex.split(match.group(2), comments=False, posix=True)
+        words = shlex.split("".join(joined), comments=False, posix=True)
     except ValueError:
         return None
     return (words[0], bool(match.group(1))) if len(words) == 1 else None
@@ -211,7 +226,7 @@ def _bash_marked(text, substitution_scan=False):
                     if (line.lstrip("\t") if strip_tabs else line) == delimiter:
                         break
             pending = []
-        elif c == "#" and (j == 0 or text[j - 1] in " \t\n;&|()"):
+        elif c == "#" and (not out or out[-1][-1] in " \t\n;&|()"):
             end = text.find("\n", j)
             j = len(text) if end < 0 else end
         elif text.startswith("<<<", j):
@@ -269,7 +284,10 @@ def _brace_once(word):
         elif char == "," and stack and not stack[-1][2]:
             stack[-1][1].append(right)
         elif char == "}" and stack:
-            left, commas, suppressed = stack.pop()
+            left, commas, suppressed = stack[-1]
+            if not commas and not suppressed:
+                continue
+            stack.pop()
             if commas and not suppressed:
                 boundaries = [left] + commas + [right]
                 arms = [word[boundaries[k] + 1:boundaries[k + 1]]
@@ -280,15 +298,20 @@ def _brace_once(word):
                 nested = (left, expansion) if nested is None or left < nested[0] else nested
             elif not stack and nested:
                 return nested[1]
-    return None
+    return nested[1] if nested else None
 
 
 def _brace_expanded(text, budget):
-    """Represent unquoted comma braces, charging one shared output budget."""
+    """Represent unquoted comma braces, charging shared output and work budgets."""
+    if len(budget) == 1:
+        budget.append(MAX_BRACE_WORK)
     pieces = re.split(r"([ \t\r;&|()]+)", text)
     for k in range(0, len(pieces), 2):
         words, changed = [pieces[k]], False
         while True:
+            budget[1] -= sum(map(len, words))
+            if budget[1] < 0:
+                raise Unreadable(f"brace expansion work exceeds {MAX_BRACE_WORK} characters")
             todo = [(word, _brace_once(word)) for word in words]
             if not any(expansion for _, expansion in todo):
                 break
@@ -367,7 +390,7 @@ def _command(part, check_env_split=True):
         if name not in PREFIXES:
             break
         i += 1
-        while i < len(part) and part[i].startswith("-") and part[i] != "-":
+        while i < len(part) and part[i].startswith("-") and (part[i] != "-" or name == "env"):
             opt = part[i]
             if opt == "--":
                 i += 1
@@ -397,7 +420,7 @@ def simple_commands(text, depth=0, brace_budget=None):
     if depth > MAX_DEPTH:
         return
     if brace_budget is None:
-        brace_budget = [MAX_BRACE_OUTPUT]
+        brace_budget = [MAX_BRACE_OUTPUT, MAX_BRACE_WORK]
     shell_text = text
     marked = _bash_marked(shell_text)
     for body in _subst_bodies(_bash_marked(shell_text, substitution_scan=True)):
@@ -520,7 +543,9 @@ def kubectl_writes(args):
     if not pos or dry_run(args) in ("client", "server"):
         return False
     verb, sub = pos[0], pos[1] if len(pos) > 1 else ""
-    _check_guarded_words(verb, sub)
+    _check_guarded_words(verb)
+    if verb in KUBECTL_SUB_WRITES:
+        _check_guarded_words(sub)
     if verb == "apply" and sub == "view-last-applied":
         return False
     return verb in KUBECTL_WRITES or sub in KUBECTL_SUB_WRITES.get(verb, ())
@@ -545,7 +570,7 @@ def terraform_writes(args):
 def eksctl_writes(args):
     pos = [a for a in args if not a.startswith("-")]
     if pos:
-        _check_guarded_words(*pos[:2])
+        _check_guarded_words(pos[0])
     return bool(pos) and pos[0] not in EKSCTL_READS
 
 
