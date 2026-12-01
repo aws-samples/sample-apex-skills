@@ -285,11 +285,15 @@ class KnowledgePatternCheck(unittest.TestCase):
                 {"group": "g", "assertions": [dict(child, source="SKILL.md:1")]})))
         res = knowledge_assertions.evaluate("abc", [group])
         self.assertEqual([r.passed for r in res.results], [False])
+        skipped = {"group": "g", "assertions": [
+            {"type": "must-contain", "pattern": "a", "source": "SKILL.md:1"},
+            {"type": "must-contain", "pattern": "(", "when_parent_matches": "z", "source": "SKILL.md:1"}]}
+        self.assertEqual(knowledge_assertions.evaluate("abc", [skipped]).groups[-1].failed, 1)
 
     def test_group_child_bad_regex_is_a_failed_group(self):
         # A passing flat assertion plus a group of weight 0.5 with a passing
         # child and a second child: a real miss scores 0.75, a bad regex 0.5
-        # (the whole group fails), never above the real miss.
+        # (the whole group fails), never above the real miss in pass_rate.
         flat = {"type": "must-contain", "pattern": "hello", "source": "SKILL.md:1"}
 
         def score(second):
@@ -300,10 +304,11 @@ class KnowledgePatternCheck(unittest.TestCase):
 
         self.assertAlmostEqual(score({"pattern": "absent"}), 0.75)
         self.assertAlmostEqual(score({"pattern": "("}), 0.5)
-        res = knowledge_assertions.evaluate("hello world", [flat, {"group": "g", "weight": "x", "assertions": [
-            {"type": "must-contain", "pattern": "(", "source": "SKILL.md:1"}]}])
-        self.assertAlmostEqual(res.pass_rate, 0.0)
-        self.assertEqual(res.groups[-1].failed, 1)
+        for bad_weight in ("x", -1):
+            res = knowledge_assertions.evaluate("hello world", [flat, {"group": "g", "weight": bad_weight, "assertions": [
+                {"type": "must-contain", "pattern": "(", "source": "SKILL.md:1"}]}])
+            self.assertAlmostEqual(res.pass_rate, 0.0)
+            self.assertEqual(res.groups[-1].failed, 1)
         groups = [{"group": n, "weight": w, "assertions": [dict(flat, pattern=p)]}
                   for n, w, p in (("g", 5, "("), ("v", 0.5, "hello"))]
         self.assertAlmostEqual(knowledge_assertions.evaluate("hello world", [flat] + groups).pass_rate, 1 / 3)
