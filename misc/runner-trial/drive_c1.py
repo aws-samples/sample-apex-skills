@@ -27,8 +27,8 @@ cases.md, Credentials and permissions, for the eval role's status. The
 subject runs as your OS user with bypassPermissions inside the runner's
 bubblewrap wall (run_triggering.wall_off_host), which is not a hard fence
 (the network stays open, so on an EC2 host the subject reaches the instance
-role through the metadata endpoint unless that is blocked): cases.md,
-Credentials and permissions, says what it hides, what the subject
+role through the metadata endpoint unless that is blocked):
+misc/evals/README.md, Eval-role setup, says what it hides, what the subject
 and the grader still reach and how to fence the gate.
 
 Output (--out): runs.jsonl, one line per run (case, arm, run, status, pass,
@@ -271,7 +271,7 @@ def last_result(events_path: Path) -> tuple[dict, int]:
         for line in events_path.read_text().splitlines():
             with contextlib.suppress(json.JSONDecodeError):
                 evt = json.loads(line)
-                if evt.get("type") == "result":
+                if isinstance(evt, dict) and evt.get("type") == "result":
                     results.append(evt)
     return (results[-1] if results else {}), len(results)
 
@@ -280,10 +280,9 @@ def answered_question(events_path: Path, elicitation: dict | None) -> bool:
     """True when a turn
     ended on an AskUserQuestion call or a plain-text question (a final paragraph holding '?' outside code and URLs)
     that one of the case's canned answers matches (misc/evals/scripts/elicitation.py, detect_pending_question
-    and match_answer, as the runner resumes on them) and a later turn
-    followed. This check does not read the injected answer the runner records
-    (an "elicitation_answer" field on the resumed turn's first event), so a background turn can still
-    stand in for the answer turn."""
+    and match_answer, as the runner resumes on them) and the next event, the resumed turn's first,
+    records that answer as sent (its "elicitation_answer" field, which the runner writes), so a
+    background turn cannot stand in for the answer turn."""
     sys.path.insert(0, str(SCRIPTS))
     from elicitation import ElicitationConfig, detect_pending_question, match_answer
     turns = ElicitationConfig.from_dict(elicitation).turns
@@ -295,7 +294,8 @@ def answered_question(events_path: Path, elicitation: dict | None) -> bool:
                 if isinstance(evt, dict):
                     events.append(evt)
     ends = [i for i, e in enumerate(events) if e.get("type") == "result"]
-    return any(i != ends[-1] and bool((q := detect_pending_question(events[:i])) and match_answer(q, turns))
+    return any(i != ends[-1] and bool(q := detect_pending_question(events[:i]))
+               and (a := match_answer(q, turns)) is not None and events[i + 1].get("elicitation_answer") == a
                for i in ends)
 
 
@@ -457,6 +457,7 @@ def grade_task(runner, case: dict, spec: dict, subj: dict, run_dir: Path, model:
 # Spare seconds the minted cluster session must have left past a run's timeout.
 LIVE_SESSION_MARGIN = 120
 MINTED_KEYS = ("aws_access_key_id", "aws_secret_access_key", "aws_session_token", "expiration")
+SHIM_PROFILE = "drive-c1-cluster"   # the section of the aws shim's 0600 credentials file
 
 
 class LiveSessionError(RuntimeError):
@@ -507,7 +508,10 @@ def live_env(kubeconfig: str, credentials: str | None, timeout: int):
     cannot run, with no fallback), and writes, into a private temp dir removed
     when the run ends, a kubeconfig whose exec carries only that session (no
     profile, no config file, no host path) and `bin/aws`, a shim that runs
-    the real aws on the same session. PATH puts the shim first, and the
+    the real aws on the same session, read from `bin/credentials` (mode 600),
+    so no key is on the shim's command line; it unsets the subject's AWS_*
+    keys, which the CLI reads before that file. With no aws on PATH the run
+    cannot run, and no dir is written. PATH puts the shim first, and the
     runner binds the shim's dir back read-only inside its bubblewrap wall
     (run_task_evals.run_subject, wall_off_host `ro_dirs`), so an `aws` the
     subject runs by name uses that session, provided the real aws sits
@@ -537,6 +541,8 @@ def live_env(kubeconfig: str, credentials: str | None, timeout: int):
         raise LiveSessionError("no --cluster-credentials for the kubeconfig's aws profile")
     creds = read_minted_session(credentials, exec_env["AWS_PROFILE"], timeout)
     real_aws = shutil.which("aws")
+    if real_aws is None:
+        raise LiveSessionError("no aws on PATH for the subject's aws shim and the kubeconfig's exec")
     session = (("AWS_ACCESS_KEY_ID", creds["AccessKeyId"]), ("AWS_SECRET_ACCESS_KEY", creds["SecretAccessKey"]),
                ("AWS_SESSION_TOKEN", creds["SessionToken"]), ("AWS_CONFIG_FILE", os.devnull),
                ("AWS_SHARED_CREDENTIALS_FILE", os.devnull), ("AWS_EC2_METADATA_DISABLED", "true"))
@@ -553,10 +559,22 @@ def live_env(kubeconfig: str, credentials: str | None, timeout: int):
             json.dump(out, f)
         bin_dir = Path(tmp) / "bin"
         bin_dir.mkdir(mode=0o700)
-        shim = " ".join(f"{k}={shlex.quote(v)}" for k, v in session)
+        # The session goes in a 0600 file in the shim's dir (the dir the wall binds back),
+        # never on the shim's env command line, where ps would show it.
+        cred_path = bin_dir / "credentials"
+        fd = os.open(cred_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(f"[{SHIM_PROFILE}]\naws_access_key_id = {creds['AccessKeyId']}\n"
+                    f"aws_secret_access_key = {creds['SecretAccessKey']}\naws_session_token = {creds['SessionToken']}\n")
+        # The subject's env carries the eval-role AWS_* keys, which the CLI reads before
+        # any credentials file, so the shim unsets them.
+        shim = " ".join(f"{k}={shlex.quote(v)}" for k, v in (
+            ("AWS_PROFILE", SHIM_PROFILE), ("AWS_SHARED_CREDENTIALS_FILE", str(cred_path)),
+            ("AWS_CONFIG_FILE", os.devnull), ("AWS_EC2_METADATA_DISABLED", "true")))
         fd = os.open(bin_dir / "aws", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o700)
         with os.fdopen(fd, "w") as f:
-            f.write(f"#!/bin/sh\nexec env -u AWS_PROFILE -u AWS_DEFAULT_PROFILE {shim} {shlex.quote(real_aws)} \"$@\"\n")
+            f.write("#!/bin/sh\nexec env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN "
+                    f"-u AWS_DEFAULT_PROFILE {shim} {shlex.quote(real_aws)} \"$@\"\n")
         yield {"KUBECONFIG": str(path), "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -680,7 +698,9 @@ def main(argv: list[str] | None = None, runner: SimpleNamespace | None = None) -
     p.add_argument("--cluster-credentials", help="file outside ~/.aws holding a session you minted before the run for "
                                                  "the kubeconfig's aws profile: a [<profile>] section with "
                                                  "aws_access_key_id, aws_secret_access_key, aws_session_token and "
-                                                 "expiration (the only keys used); the driver reads it before each T7 run and "
+                                                 "expiration (the only keys used), no group or other bits (a file "
+                                                 "open to group or other is refused); the driver reads it before each "
+                                                 "T7 run and "
                                                  "never signs in itself; the subject's wall hides your home directory "
                                                  "(~/.aws included), the repo, the temp dir, /tmp and your user runtime "
                                                  "directory by path, but not a "
@@ -741,6 +761,10 @@ def drive(args: argparse.Namespace, cases: list[dict], root: Path, runner: Simpl
         ccp = Path(args.cluster_credentials).resolve()
         if not ccp.is_file():
             print(f"cluster credentials is not a file: {ccp}", file=sys.stderr)
+            return 2
+        if ccp.stat().st_mode & 0o077:
+            print(f"cluster credentials {ccp} has group or other permission bits "
+                  f"(mode {ccp.stat().st_mode & 0o777:o}): chmod 600 it", file=sys.stderr)
             return 2
         credentials = str(ccp)
     refused = check_commits()
