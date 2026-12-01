@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   drive-c1-tests:
-    name: runner trial C1 driver tests
+    name: runner trial driver tests
     runs-on: ubuntu-latest
     steps:
       # fetch-depth 0 brings the full history, so the pinned trial commits
@@ -48,4 +48,4 @@ jobs:
         run: pip install 'pyyaml>=6,<7' && python3 -B -m unittest misc.tests.test_drive_c1 -v
       - name: Run the SREGym driver tests (no model call)
         if: steps.changes.outputs.relevant != 'false'
-        run: python3 -B misc/tests/test_drive_sregym.py -v
+        run: pip install 'pyyaml>=6,<7' && python3 -B misc/tests/test_drive_sregym.py -v
