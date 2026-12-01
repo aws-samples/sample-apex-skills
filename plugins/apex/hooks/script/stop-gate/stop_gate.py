@@ -17,8 +17,9 @@ with no second check; the next user turn's Stop runs the kept check again, and
 a fail there, a new one included, only warns, on stderr, which Kiro CLI 3.5.0
 passes to neither the model nor the turn (SPIKE.md). It checks only runs that
 left a record, and its switch is off by default. A guardrail, not a guarantee.
-It is not registered yet: its Stop entries, its rule bullet and its userConfig
-key land in later changes (SPIKE.md beside this folder).
+Its Stop entries are in the plugin's hooks.json and the Kiro hook file, its
+switch is the plugin's userConfig boolean operator_stop_gate, and the operator
+and script rule bullets name it.
 
 Usage: stop_gate.py --mode block|warn [--id operator.stop-gate]
        (one Stop event as JSON on stdin)
@@ -104,8 +105,7 @@ the record (repr). The whole report is cut below 10,000 characters.
 
 The off switch is the environment variable CLAUDE_PLUGIN_OPTION_<KEY>, KEY the
 --id with every . and - as _, uppercased (CLAUDE_PLUGIN_OPTION_OPERATOR_STOP_GATE,
-to be the plugin's userConfig boolean operator_stop_gate once a later change
-adds it; Claude Code passes a boolean option as the text true or false, which
+the plugin's userConfig boolean operator_stop_gate; Claude Code passes a boolean option as the text true or false, which
 its docs do not state: read in the Claude Code 2.1.328 binary, as of
 2026-11-19). Absent: off. No --id: on (Kiro, whose command has no --id; its
 switch is the hook's "enabled"). true or false, in any case, surrounding
