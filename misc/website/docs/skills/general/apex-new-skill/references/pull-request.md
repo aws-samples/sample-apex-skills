@@ -30,9 +30,9 @@ git fetch upstream
 git switch -c feat/<name>-skill upstream/main
 ```
 
-Before a new skill, search open and recently merged pull requests and issues for the same idea (the first list in that section). For a new service prefix, the issue comes first: draft its title and body, hand them to the contributor to open, and stop until a maintainer answers.
+Before a new skill, search open and recently merged pull requests and issues for the same idea (the first list in CONTRIBUTING.md's Contributing via Pull Requests). For a new service prefix, the issue comes first (SKILL.md, step 1).
 
-Commit by explicit path. Never `git add -A` or `git add .`: stage each file `git status --porcelain -uall` lists, by name, once you know why it changed (SKILL.md, step 5).
+Commit by explicit path. Never `git add -A` or `git add .`: stage each file `git status --porcelain -uall` lists as SKILL.md step 5 says, once you know why it changed.
 
 ```bash
 git status --porcelain -uall  # only the paths you meant; nothing else staged
@@ -40,11 +40,11 @@ git commit -m "feat(skills): add <name> skill"
 git push -u origin feat/<name>-skill   # only after the contributor says yes
 ```
 
-CONTRIBUTING.md asks only for "clear commit messages"; recent history on `main` uses conventional-commit titles such as `feat(<scope>): ...`, `fix: ...`, `chore(deps): ...`, so `feat(skills): add <name> skill` fits.
+CONTRIBUTING.md asks only for "clear commit messages"; recent history on `main` uses conventional-commit titles such as `feat(<scope>): ...`, `fix(<scope>): ...` and `chore(vendor): ...`, so `feat(skills): add <name> skill` fits.
 
 For a retrofit (an eval set for an existing skill): branch `feat/<name>-evals`, commit title `feat(evals): add <name> eval set`.
 
-Keep the pull request to the new skill and its obligations: the skill folder, its eval set, sibling eval updates, its `SKILL_META` line and catalogue rows, regenerated docs, and the ADR and design-doc note from SKILL.md step 7. No reformatting of unrelated files (the second list in that section).
+Keep the pull request to the new skill and its obligations: the skill folder, its eval set, sibling eval updates, its `SKILL_META` line and catalogue rows, regenerated docs, and the ADR and design-doc note from SKILL.md step 7. No reformatting of unrelated files (the second list in CONTRIBUTING.md's Contributing via Pull Requests).
 
 ## The pull request
 

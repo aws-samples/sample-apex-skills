@@ -46,7 +46,7 @@ A `status: planned` generator or check is not built yet: name it to the contribu
 
 - `skills/<name>/SKILL.md` does not exist: greenfield. Run every step.
 - It exists but has no `misc/evals/<name>/`: retrofit. Skip step 3 and treat the existing skill as the spec; do not rewrite it unless the contributor asks. Skip step 1's classes question and write no `metadata.apex-classes`: an existing skill joins its classes later, in a pull request of its own. In step 5 a retrofit only re-runs the generators: its `SKILL_META` line and catalogue entries already exist.
-- The change is to a file under `classes/` and adds no skill: class change. Run step 2's survey only for the class's members (if no skill declares the class yet, say so; where its class.yaml comment names intended members, survey those, else say none are named), then step 5's generators (no staging, no wrapper check) and steps 6 to 8; while the class sync's status is `planned`, name it as not run.
+- The change is to a file under `classes/` and adds no skill: class change. Run step 2's survey only for the class's members (if no skill declares the class yet, say so; where its class.yaml comment names intended members, survey those, else say none are named), then step 5's generators (no staging, no wrapper check) and steps 6 to 8.
 - Only an eval scaffold asked for: point at `cd misc/evals && make init-evals SKILL=<name>` (`misc/evals/README.md`) and stop.
 
 Say which mode applies in one line; in greenfield and retrofit modes, then ask the step 1 questions in a single turn.
@@ -60,13 +60,13 @@ Ask for whatever the contributor has not already said:
 3. **Five prompts it should trigger on**, phrased the way a real user types them.
 4. **Kind**: knowledge (reference material), solution (a guided procedure plus its knowledge), setup (one-time configuration) or discovery (reads live state, reports facts).
 5. **Target service**: EKS, ECS, another AWS service, or repo meta-tooling.
-6. **Classes**: offer only classes with a `classes/<name>/class.yaml`; from those, offer the ones that fit the kind and the target service, each with its one-line purpose from the class table. Each class brings its parents; list them in the restate, not the front matter.
+6. **Classes**: offer only classes with a `classes/<class>/class.yaml`; from those, offer the ones that fit the kind and the target service, each with its one-line purpose from the class table. Each class brings its parents; list them in the restate, not the front matter.
 
 Restate the answers and the mode, and get a yes before writing files. Push back on a fuzzy scope ("a security skill"): a narrow scope gives a sharp description and a clean eval set.
 
 ## Step 2: Survey sibling skills
 
-Read the `description` of every `skills/*/SKILL.md` (front matter only: that is what triggering sees). List the skills a prompt for `<name>` could plausibly land on, one line of rationale each (a service-scoped knowledge skill typically has 1 to 3; a discovery or setup skill 0 to 2; a meta-skill for authoring, linting or cross-service work may have 0), and name any skill a reader might expect on the list but which is not a sibling. Zero siblings is a valid answer. Skip skill-creator, terraform-skill and the `apex` router: CONTRIBUTING.md, Creating a New Skill, step 5, excludes them.
+Read the `description` of every `skills/*/SKILL.md` (front matter only: that is what triggering sees). List the skills a prompt for `<name>` could plausibly land on, one line of rationale each (a service-scoped knowledge skill typically has 1 to 3; a discovery or setup skill 0 to 2; a skill for authoring, linting or cross-service work may have 0), and name any skill a reader might expect on the list but which is not a sibling. Check whether a row in `skills/apex/SKILL.md` already routes the new scope (as its row for "Pod Identity vs IRSA" routes to `eks-security`), and name that skill in the confirmed list. Zero siblings is a valid answer. Skip skill-creator, terraform-skill and the `apex` router: CONTRIBUTING.md, Creating a New Skill, step 5, excludes them.
 
 The confirmed list drives the description's "when not" clause, the near-miss negatives in step 4 and the sibling-map updates.
 
@@ -82,7 +82,7 @@ skills/<name>/
 └── assets/          # optional: files used in output (templates, etc.)
 ```
 
-- Front matter: `name` and `description`, plus `metadata.apex-classes` when the contributor picked classes in step 1 (for example `metadata: { apex-classes: "service script" }`; each name is the `name:` of a `classes/*/class.yaml`; name only the leaf classes, since their parents follow). No `license:` (rule 4). The validator allows `name`, `description`, `license`, `metadata`, `allowed-tools`; anything else fails CI.
+- Front matter: `name`, `description` and `metadata.version` in X.Y.Z form (for example `1.0.0`), plus `metadata.apex-classes` when the contributor picked classes in step 1 (for example `metadata: { version: "1.0.0", apex-classes: "service script" }`; each name is the `name:` of a `classes/*/class.yaml`; name only the leaf classes, since their parents follow). No `license:` (rule 4). The validator allows `name`, `description`, `license`, `metadata`, `allowed-tools`; anything else fails CI.
 - Body: CONTRIBUTING.md keeps SKILL.md to "the essentials (~500 lines max)"; move depth into `references/*.md` and link each file from SKILL.md by relative path (`references/topic.md`), so the skill works from any install location.
 - A phased procedure the skill runs (STOP gates, user checkpoints) lives in its own `references/`, linked from SKILL.md. A customer runbook that chains skills is written by hand: CONTRIBUTING.md, "Creating a New Runbook".
 - Source every threshold, limit and version claim in `references/` to an authoritative page (AWS docs, upstream project docs). Step 7's fact check lists them.
@@ -101,21 +101,21 @@ CONTRIBUTING.md's pre-PR checklist requires "`misc/evals/<name>/triggering.json`
 ## Step 5: The SKILL_META line, the catalogues and the generators
 
 1. **Draft the `SKILL_META` line** in `misc/update-pages.sh`, in the table between `SKILL_META="$(cat <<'META'` and `META`, in folder order. One line, tab-separated: `<folder>`, the page title (`<Name>: <what it does>`, as the other lines read), a summary under 160 characters in words taken from the skill's own SKILL.md, and the group, one of the `README_GROUPS` headings. A skill with no line fails `misc/update-skills-references.sh` and `./misc/update-pages.sh --check`. Show the line to the contributor before you write it.
-2. **Catalogues:** CONTRIBUTING.md, Creating a New Skill, step 6: the routing row in `skills/apex/SKILL.md`, the skill's `LINES` entry in `misc/website/src/components/skillCatalog.ts`, and its name in `PORTS` in `misc/website/src/components/skillSearch.ts` only when it has a `devops-agent/<name>/` port (the Steward class lists both files under `hand_kept`).
+2. **Catalogues:** CONTRIBUTING.md, Creating a New Skill, step 6: the routing row in `skills/apex/SKILL.md`, the skill's `LINES` entry (`{job, use, notFor?, output?, platform?}`) in `misc/website/src/components/skillCatalog.ts`, and its name in `PORTS` in `misc/website/src/components/skillSearch.ts` only when it has a `devops-agent/<name>/` port (the Steward class lists both files under `hand_kept`).
 3. **Generators:** `misc/update-pages.sh` lists sources with `git ls-files`, so stage the new skill first, each file by name. Show the contributor the list, then add what they confirm:
 
 ```bash
 git ls-files --others skills/<name>/
-git add skills/<name>/SKILL.md skills/<name>/references/<file>.md   # each file by name
+git add skills/<name>/SKILL.md skills/<name>/references/<file>.md
 ```
 
-Then run each Steward `generators` entry's `run` command whose status is `exists`, in order (in a class change this includes the class sync once it is built), and confirm the wrapper page exists:
+Then run each Steward `generators` entry's `run` command whose status is `exists`, in order (in a class change this includes the class sync, `python3 misc/sync-classes.py`), and confirm the wrapper page exists:
 
 ```bash
 ls misc/website/docs/skills/*/<name>/index.md   # must exist; if not, the skill was not staged
 ```
 
-Then stage each generated path `git status --porcelain -uall` lists, by name. What each generator touches and the failure modes: [references/repo-checks.md](references/repo-checks.md).
+Then stage each generated path `git status --porcelain -uall` lists, as above. What each generator touches and the failure modes: [references/repo-checks.md](references/repo-checks.md).
 
 After the generators, check hand-written prose for stale skill lists or counts (CONTRIBUTING.md, "Keeping skill docs in sync after changes", asks you to run the `update-docs` skill for this).
 
@@ -128,13 +128,13 @@ DevOps Agent port: whenever you create or update a skill, check in this order:
 
 ## Step 6: Run the checks
 
-Run every check in [references/repo-checks.md](references/repo-checks.md), section "Checks", plus each Steward generator's `check` command and each class check with status `exists` for the skill's classes and their parents. Fix until each exits 0; a failure in a file this change did not touch is reported to the contributor, not fixed here. These are among the commands the `docs-sync` and `evals` CI jobs run.
+Run every check in [references/repo-checks.md](references/repo-checks.md), section "Checks", plus each Steward generator's `check` command and `python3 -B classes/steward/scripts/run_checks.py`, which runs each class check with status `exists` on every skill that names classes, through each class's parents, and exits 1 on any fail. A skill with no `metadata.apex-classes` gets no class check. Fix until each exits 0; a failure in a file this change did not touch is reported to the contributor, not fixed here. These are among the commands the `docs-sync` and `evals` CI jobs run.
 
 ## Step 7: Record the decision
 
 For each new skill or class change, draft these three in the contributor's branch and show each one before it is staged:
 
-1. **The ADR.** `docs/adr/NNNN-<slug>.md`, `NNNN` the next unused number in `docs/adr/`, (title line as the existing records use, `# ADR NNNN: <title>`; sections as `docs/adr/README.md` "Format" lists: Status, Date, Context, Decision, Consequences, and Open if anything is undecided). Status is `Proposed`: the maintainers accept it. Add its row to the table in `docs/adr/README.md`. Never edit an earlier record to change its decision: a new record supersedes it.
+1. **The ADR.** `docs/adr/NNNN-<slug>.md`, `NNNN` the next unused number in `docs/adr/` (title line as the existing records use, `# ADR NNNN: <title>`; sections as `docs/adr/README.md` "Format" lists: Status, Date, Context, Decision, Consequences, and Open if anything is undecided). Status is `Proposed`: the maintainers accept it. Add its row to the table in `docs/adr/README.md`. Never edit an earlier record to change its decision: a new record supersedes it.
 2. **The design-doc note.** An edit to `docs/design/skill-design.md` in the section the change belongs to: for a class change, its row in the class table under "The classes"; for a new skill, "The class tree" when it takes classes no skill had before; a new skill that takes no such class needs no note. Keep it to the facts the ADR decides.
 3. **The fact check.** A `## Fact check` section for the pull request body: one line per version, price, limit or service-status claim the change adds, each with its live source and "checked on <date>". A claim with no live source is marked unverified, not left out.
 
@@ -142,7 +142,7 @@ Then ask the contributor one question: "Do you want a blog draft for this change
 
 ## Step 8: Commit and open the pull request
 
-Follow [references/pull-request.md](references/pull-request.md): fork, branch off the latest `main`, commit by explicit path; ask before pushing; prepare the title and body, with the template answered and the fact check in the body, and hand over: the contributor opens it.
+Follow [references/pull-request.md](references/pull-request.md): fork, branch off the latest `main`, commit by explicit path; prepare the title and body, with the template answered and the fact check in the body, and hand over: the contributor opens it.
 
 ## Before hand-off
 

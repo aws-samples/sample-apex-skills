@@ -28,7 +28,7 @@ The list to run is the Steward class's `generators` in `classes/steward/class.ya
 
 `<group>` is `eks` for `eks-*` names, `ecs` for `ecs-*`, else `general`.
 
-Order matters. Run the generators only after the skill's files are staged, each by name (SKILL.md, step 5). If `update-pages.sh` runs first it writes manifest and card entries but no wrapper page, and CI fails later. Confirm:
+Order matters. Run the generators only after the skill's files are staged (SKILL.md, step 5). If `update-pages.sh` runs first it writes manifest and card entries but no wrapper page, and CI fails later. Confirm:
 
 ```bash
 ls misc/website/docs/skills/*/<name>/index.md
@@ -46,10 +46,10 @@ Run each; each must exit 0. The first three and the two test commands are among 
 | `./misc/update-all-references.sh --check` | Regenerates the marker blocks, then fails on any `git diff` in `README.md`, `skills/README.md`, `devops-agent/README.md`. |
 | `./misc/update-pages.sh --check` | Regenerates wrappers and manifests, then fails on any diff or any untracked generated file under `misc/website/docs/` or `misc/website/static/manifests/`. Unstaged new wrappers count as untracked: stage them first. It also fails on a skill with no `SKILL_META` line. |
 | `python3 -B misc/tests/test_reference_markers.py -v` | The reference marker blocks. |
-| `node --experimental-strip-types --test misc/website/src/components/skillSearch.test.ts` | The skill finder's search, which reads the catalogue entry step 5 adds. |
+| `node --experimental-strip-types --test misc/website/src/components/skillSearch.test.ts` | The skill finder's search, which reads the catalogue entry step 5 adds; a skill with no `LINES` entry in `skillCatalog.ts` fails it. Needs Node 22.6 or later (CONTRIBUTING.md, "Keeping docs in sync (auto-generated catalogues)"). |
 | `python3 misc/evals/scripts/check_hygiene.py` | Every eval set under `misc/evals/`: front matter via `quick_validate.py`, 8+ positives and 8+ negatives in `triggering.json`, 2+ prompts with 3+ expectations each in `evals.json`, every negative attributed in SIBLING_MAP, and no `<REPLACE` placeholder left in `triggering.json`, `evals.json`, `README.md` or `.skilleval.yaml`. Per skill: `cd misc/evals && make init-evals-finalize SKILL=<name>`. It passes a skill with no eval set (the per-skill form fails it): see [evals.md](evals.md), section 6. |
 | `python3 skills/skill-creator/scripts/quick_validate.py skills/<name>` | Name is kebab-case, at most 64 characters; description at most 1024 characters with no `<` or `>`; allowed keys. |
-| Each class check with status `exists` in the `checks` of the skill's classes and their parents | What the class says it checks. |
+| `python3 -B classes/steward/scripts/run_checks.py` | Each class check with status `exists` in the `checks` of a skill's classes and their parents, on every skill that names classes in `metadata.apex-classes`; it exits 1 on any fail. A skill with no `metadata.apex-classes` gets no class check. |
 
 `--check` compares the working tree with the git index, so it passes once regenerated output is staged; CI runs it on the committed tree.
 

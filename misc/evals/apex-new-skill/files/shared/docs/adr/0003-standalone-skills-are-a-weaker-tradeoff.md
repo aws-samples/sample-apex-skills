@@ -1,0 +1,1 @@
+../../../../../../../docs/adr/0003-standalone-skills-are-a-weaker-tradeoff.md
