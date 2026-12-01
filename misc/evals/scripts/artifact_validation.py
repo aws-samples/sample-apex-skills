@@ -845,12 +845,10 @@ _STRUCTURAL_EVALUATORS = {
 
 def run_structural_assertions(root: Path, assertions: list[dict]) -> list[ArtifactAssertionResult]:
     results: list[ArtifactAssertionResult] = []
-    # As in process_assertions.evaluate: a value that is not a list, or an
-    # entry that is not an object, has an unknown type or makes its check
-    # raise, is one failed entry.
+    # As in process_assertions.evaluate: a malformed entry is one failed entry.
     if not isinstance(assertions, list):
         return [ArtifactAssertionResult(
-            assertion=assertions,
+            assertion={"value": assertions},
             status="failed",
             evidence=f"structural must be a list, got {type(assertions).__name__}",
             failure_class=None,

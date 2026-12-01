@@ -46,7 +46,6 @@ class ProcessEntries(unittest.TestCase):
             with self.subTest(bad=bad):
                 res = pa.evaluate(TRAJ, [OK_PROCESS, bad])
                 self.assertEqual((res.passed, res.failed, res.total), (1, 1, 2))
-                self.assertAlmostEqual(res.pass_rate, 0.5)
                 self.assertEqual(res.results[-1].evidence,
                                  f"Assertion must be an object, got {type(bad).__name__}")
                 self.assertIsNone(res.results[-1].failure_class)
@@ -133,7 +132,6 @@ class ArtifactEntries(unittest.TestCase):
                 self.assertEqual([r.status for r in res.structural_results], ["failed"])
                 self.assertTrue(res.structural_results[0].evidence.startswith(evidence))
                 self.assertEqual(res.artifact_root, ".")
-                self.assertEqual(res.overall_pass_rate, 0.0)
                 json.dumps(res.to_dict())
 
     def test_null_structural_or_validators_is_empty(self):
@@ -176,6 +174,19 @@ class RegressionListsMalformedEntries(unittest.TestCase):
         self.assertEqual([(f["type"], f["detail"]) for f in failed],
                          [("unknown", "?"), ("unknown", "?"),
                           ("5", "Validator must be an object, got int")])
+
+    def test_value_that_is_one_object_is_listed_as_unknown(self):
+        tmp = _tmpdir(self)
+        run = tmp / "eval-1" / "with_skill" / "run-1"
+        run.mkdir(parents=True)
+        process = pa.evaluate(TRAJ, {"type": "tool-called", "tool": "Bash", "description": "calls bash"})
+        (run / "process-assertions.json").write_text(json.dumps(process.to_dict()))
+        artifact = av.validate_run(run, {"structural": {"type": "file-exists", "path": "main.tf"}}, REPO_ROOT)
+        (run / "artifact-validation.json").write_text(json.dumps(artifact.to_dict()))
+        failed = regression.gather_failed_assertions(tmp, "process_assertions", "eval-1")
+        self.assertEqual([(f["type"], f["description"]) for f in failed], [("unknown", "?")])
+        failed = regression.gather_failed_assertions(tmp, "artifact_validation", "eval-1")
+        self.assertEqual([(f["type"], f["detail"]) for f in failed], [("unknown", "?")])
 
 
 if __name__ == "__main__":

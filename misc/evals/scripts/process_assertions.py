@@ -429,7 +429,7 @@ def evaluate(trajectory: Trajectory, assertions: list[dict]) -> ProcessAssertion
     # stopping the run.
     if not isinstance(assertions, list):
         results.append(AssertionResult(
-            assertion=assertions,
+            assertion={"value": assertions},
             passed=False,
             evidence=f"process_assertions must be a list, got {type(assertions).__name__}",
             failure_class=None,
