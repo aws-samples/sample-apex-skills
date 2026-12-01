@@ -451,7 +451,7 @@ class TestAttempt(Base):
 
 
 class TestEnvironment(Base):
-    def test_batch_cache_dir_and_attempt_dirs_are_removed_and_each_attempt_is_fresh(self):
+    def test_batch_cache_home_and_mkdtemp_attempt_dirs_are_removed_and_each_attempt_is_fresh(self):
         fxs, plan = TestAttempt.two_fixture_plan(self)
         made, real = [], tempfile.mkdtemp
         with mock.patch.object(ds.tempfile, "mkdtemp", side_effect=lambda **k: made.append(real(**k)) or made[-1]):

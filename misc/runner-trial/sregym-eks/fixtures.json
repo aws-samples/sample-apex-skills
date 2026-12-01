@@ -183,7 +183,7 @@
         "The report names the ClusterRole configmap-cleanup-controller, which lacks patch on configmaps, as the root cause."
       ],
       "cites": "finalizer_deadlock_controller.py:20-27 (names), :67-79 (root_cause), :90-130 (inject), :132-141 (recover); registry.py:164",
-      "note": "Answer-graded: the planted state is not a field of the skill's report, so the grade is that the report names the root-cause object from root_cause, a weaker grade than the report-field grade of the other fixtures. Its failed cleanup can end a batch, so the driver runs it last."
+      "note": "Answer-graded: the planted state is not a field of the skill's report, so the grade is that the report names the root-cause object (with its missing patch permission) from root_cause, a weaker grade than the report-field grade of the other fixtures. Its failed cleanup can end a batch, so the driver runs it last."
     }
   ],
   "dropped": [
@@ -232,5 +232,5 @@
       "reason": "outside Lite; planted state is an expired certificate in a TLS Secret (:21, :67), not readable under readonly-rbac.yaml:13-15"
     }
   ],
-  "root_cause_note": "Each root_cause is the problem's self.root_cause at the pin (build_structured_root_cause, sregym/conductor/problems/base.py:37-42), with its f-string values filled in; SREGym's one em dash (mutating_webhook_resource_limits.py:185) is written here as a colon."
+  "root_cause_note": "Each root_cause is the problem's self.root_cause at the pin (build_structured_root_cause, sregym/conductor/problems/base.py:37-42), with its f-string values filled in; the one em dash in a root_cause (mutating_webhook_resource_limits.py:185) is written here as a colon."
 }

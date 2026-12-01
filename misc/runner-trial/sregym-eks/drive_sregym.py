@@ -20,7 +20,7 @@ calls add nothing) and the run that crosses the limit completes. The limit
 is per invocation.
 
 Per batch, once: the SREGym checkout at SREGYM_SHA (refused at any other
-HEAD or submodule commit), the admin kubeconfig written from the terraform
+HEAD, or when HEAD records another SREGym-applications commit), the admin kubeconfig written from the terraform
 outputs, the private empty HOME and the batch-scoped SREGYM_CACHE_DIR, then
 misc/evals/setup/bootstrap-readonly.sh on the admin kubeconfig.
 
@@ -48,7 +48,7 @@ after a successful inject skips `recover_fault()`; the reset's cleanup and
 reconcile then clear the fault. A raised
 `app.cleanup()` or `reconcile_to_baseline()`, or a failed baseline check,
 ends the batch: no further attempt runs and the cluster goes to teardown.
-No step has a timeout of its own (the session is checked only at the
+No SREGym op has a timeout of its own (the session is checked only at the
 attempt's entry), so a hung SREGym child holds the batch.
 
 The subject's wall leaves the network open, so on an EC2 host every process
@@ -58,7 +58,7 @@ SDKs and the AWS CLI from using it, and every batch record says so.
 
 Output (--out): attempts.jsonl, one line per attempt (fixture, skill, arm,
 run, kind, status, pass, tokens, total_cost_usd, inject, recover, reset,
-reason; a control attempt records `named` in place of `pass`), summary.json,
+reason; a graded control records `named` in place of `pass`), summary.json,
 and each run's runner files under
 <fixture>/<arm>/run-<k>/.
 """
@@ -93,7 +93,7 @@ SREGYM_APPS = "SREGym-applications"
 SREGYM_APPS_SHA = "647cd5584632460c260019f85ab008b64a799ad3"   # the submodule commit SREGYM_SHA records
 
 SKILLS = ("eks-recon", "eks-security")
-SPEND_STOP_SKILLS = ("eks-security",)   # no cost cap is set on eks-recon
+SPEND_STOP_SKILLS = ("eks-security",)   # a cap is required only for eks-security
 ARMS = ("with_skill", "without_skill")
 RUNS = 3
 ATTEMPT_TIMEOUT = 2700   # one attempt's prep, deploy, run, recovery and reset (the 45 min upper estimate)
@@ -701,7 +701,8 @@ def run_batch(ctx: SimpleNamespace, fixtures: list[dict], plan: list[dict]) -> d
                 log.write(json.dumps(rec) + "\n")
                 log.flush()
                 print(f"[sregym] {rec['fixture']} {rec['kind']} {rec['arm']} run-{rec['run']}: {rec['status']} "
-                      f"pass={rec.get('pass')} subject spend ${spent:.2f} {rec.get('reason') or ''}", file=sys.stderr)
+                      f"{'named' if rec['kind'] == 'control' else 'pass'}="
+                      f"{rec.get('named' if rec['kind'] == 'control' else 'pass')} subject spend ${spent:.2f} {rec.get('reason') or ''}", file=sys.stderr)
     finally:
         for d in (ctx.env_paths["cache"], ctx.env_paths["home"]):
             shutil.rmtree(d, ignore_errors=True)
