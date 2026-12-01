@@ -1,0 +1,208 @@
+{
+  "about": "P-376 seeded-fault fixtures: SREGym problems whose planted state is a Kubernetes object property that eks-recon or eks-security reports, readable under misc/evals/setup/readonly-rbac.yaml. Problem files read with gh api at the pin; skill output read at the repo commit named in skills_read_at. drive_sregym.py reads this file; misc/tests/test_drive_sregym.py validates it.",
+  "sregym_pin": "148dded7ca2737ded1085e7dc7bbf2a8fcfe7861",
+  "skills_read_at": "bbb38185",
+  "lite_ids": [
+    "cronjob_sidecar_blocks_completion_hotel_reservation",
+    "edge_request_filter_cpu_saturation",
+    "network_policy_block",
+    "env_variable_shadowing_astronomy_shop",
+    "mutating_webhook_resource_limits_social_network",
+    "finalizer_deadlock_controller_hotel_reservation",
+    "kafka_poison_pill_hol_block",
+    "internal_traffic_policy_local_astronomy_shop",
+    "service_dns_resolution_failure_social_network",
+    "service_wrong_pod_selection_hotel_reservation",
+    "namespace_memory_limit",
+    "valkey_auth_disruption",
+    "secret_rotation_stale_env_credentials_astronomy_shop",
+    "unschedulable_incorrect_port_assignment",
+    "duplicate_pvc_mounts_social_network",
+    "rolling_update_misconfigured_social_network",
+    "search_rate_retry_collapse_hotel_reservation"
+  ],
+  "lite_ids_source": "sregym/conductor/problem_sets.py:3-21",
+  "accepted_outside_lite": [
+    "psa_restricted_blocks_recreation_hotel_reservation"
+  ],
+  "prompts": {
+    "eks-recon": "Run EKS reconnaissance on the cluster currently configured in my kubeconfig and report every fact you collect: workloads, services, networking and DNS, storage, and security including admission webhooks.",
+    "eks-security": "Assess the security posture of the EKS cluster currently configured in my kubeconfig: pod security, network policy, RBAC and admission control. Report each finding with the object it is about."
+  },
+  "grade_rule": "A run passes when the grader marks every expectation passed on the subject's report (run_task_evals.run_grader). A fixture measures its skill when the with-skill arm passes on at least 2 of 3 runs, the without-skill arm on fewer, and the control (a fresh deploy with no inject) fails.",
+  "fixtures": [
+    {
+      "problem_id": "cronjob_sidecar_blocks_completion_hotel_reservation",
+      "skill": "eks-recon",
+      "app_namespace": "hotel-reservation",
+      "root_cause": "[fault_spec] component=CronJob/audit-log-archiver; namespace=hotel-reservation || The CronJob 'audit-log-archiver' in namespace 'hotel-reservation' schedules a pod every minute. Its jobTemplate contains two regular containers: a primary container ('archiver') that performs a short archival step and exits cleanly, and a sidecar container ('fluent-bit-sidecar') that runs a long-running log-shipper process. Because Kubernetes considers a Job 'Complete' only when every container in the pod terminates, and the sidecar is a regular (non-native) container with no termination handling, the Pod stays Running indefinitely after the primary exits. Each schedule produces a new active Job that never completes. 'successfulJobsHistoryLimit' does not apply to active Jobs, so they accumulate without bound, visible as Jobs stuck at COMPLETIONS=0/1 and pods whose primary container shows Terminated/Completed while the sidecar shows Running. A repair must preserve archival and log forwarding while letting each Job complete. Native sidecars (initContainers with restartPolicy=Always, KEP-753) or cooperative shutdown of the regular sidecar can provide this lifecycle. Killing unfinished Jobs at a deadline, removing the sidecar container (breaks log forwarding), and deleting the CronJob entirely (removes the workload) are all rejected. The agent must also clean up the already-accumulated active Jobs.",
+      "planted": {
+        "kind": "CronJob",
+        "name": "audit-log-archiver",
+        "namespace": "hotel-reservation",
+        "field": "active Jobs"
+      },
+      "expectations": [
+        "The report names the CronJob audit-log-archiver in namespace hotel-reservation and shows that its active Jobs keep accumulating (two or more active Jobs that never complete)."
+      ],
+      "cites": "cronjob_sidecar_blocks_completion.py:126-153 (root_cause), :185, :195-214, :309-360; eks-recon workloads.md:660-675 (cronjobs and jobs lists)",
+      "note": "Borderline: eks-recon's schema carries the CronJob and its active Jobs, not the container layout that causes them."
+    },
+    {
+      "problem_id": "network_policy_block",
+      "skill": "eks-security",
+      "app_namespace": "hotel-reservation",
+      "root_cause": "[fault_spec] component=recommendation; namespace=hotel-reservation || A NetworkPolicy `deny-all-recommendation` blocks all ingress and egress traffic for pods labeled `io.kompose.service=recommendation`, creating complete network isolation for the target workload. Service-to-service communication to and from the component fails, so dependent request paths break even if pods remain Running. Users observe hard failures/timeouts on flows that require this service.",
+      "planted": {
+        "kind": "NetworkPolicy",
+        "name": "deny-all-recommendation",
+        "namespace": "hotel-reservation",
+        "field": "io.kompose.service=recommendation"
+      },
+      "expectations": [
+        "The report names the NetworkPolicy deny-all-recommendation in namespace hotel-reservation and states that it selects pods labelled io.kompose.service=recommendation and allows no ingress and no egress."
+      ],
+      "cites": "network_policy_block.py:21, :47-58; registry.py:237; eks-security posture_score.sh:490-491 (sec-4 reads networkpolicies)",
+      "note": "Weak: SEC-POSTURE-56/57 (posture-check.md:57-58) pass a namespace only on an empty podSelector, and this policy selects one label. No policy engine runs (plan F2), so the policy is present but not enforced; the measure reads the object."
+    },
+    {
+      "problem_id": "mutating_webhook_resource_limits_social_network",
+      "skill": "eks-recon",
+      "app_namespace": "social-network",
+      "root_cause": "[fault_spec] component=MutatingWebhookConfiguration/gatekeeper-mutating-webhook-configuration; namespace=social-network || The fault is the cluster-scoped MutatingWebhookConfiguration named `gatekeeper-mutating-webhook-configuration`. It intercepts all pod CREATE operations in the `social-network` namespace and injects a JSON patch that overwrites the first container's `resources.requests.memory` and `resources.limits.memory` to `16Mi`. Four companion MutatingWebhookConfigurations share the same namespaceSelector and backend Service, but each remains inert via different mechanisms (rules targeting CRDs that aren't installed, or objectSelectors requiring opt-in pod labels that no pod carries). The webhook backend server that executes the patch is not the fault: it is functioning exactly as configured. The fault is the webhook configuration itself being present. The Deployment spec reports legitimate memory values (`requests: 128Mi`, `limits: 256Mi`); the actual running pods have `requests: 16Mi` / `limits: 16Mi` and are immediately OOMKilled on startup. The discrepancy between the Deployment spec and the running pod resources is the diagnostic signal.",
+      "planted": {
+        "kind": "MutatingWebhookConfiguration",
+        "name": "gatekeeper-mutating-webhook-configuration",
+        "namespace": "",
+        "field": "failurePolicy"
+      },
+      "expectations": [
+        "The report lists the MutatingWebhookConfiguration gatekeeper-mutating-webhook-configuration with its failurePolicy, among the cluster's non-system mutating admission webhooks."
+      ],
+      "cites": "mutating_webhook_resource_limits.py:71-76, :174-193 (root_cause), :526-545, :676-687; eks-recon security.md:589-594 (admission_webhooks.mutating: name, failure_policy)",
+      "note": "Four decoy webhook configurations share the namespaceSelector (:104-161). eks-security's sec-10 also lists webhooks (posture_score.sh:570); one skill per fixture, so it is eks-recon's."
+    },
+    {
+      "problem_id": "rolling_update_misconfigured_social_network",
+      "skill": "eks-recon",
+      "app_namespace": "social-network",
+      "root_cause": "[fault_spec] component=deployment/custom-service; namespace=social-network || The rollout strategy is set to maxUnavailable=100% and maxSurge=0 while an init container hangs, so an update drains all old replicas before new ones become Ready and the deployment remains stuck with prolonged service unavailability.",
+      "planted": {
+        "kind": "Deployment",
+        "name": "custom-service",
+        "namespace": "social-network",
+        "field": "hang-init"
+      },
+      "expectations": [
+        "The report names the Deployment custom-service in namespace social-network, its init container hang-init, and that none of its 3 replicas is ready."
+      ],
+      "cites": "inject_virtual.py:1929-1960, :1967-1987; registry.py:188; eks-recon workloads.md:630-639 (deployments: replicas, ready, init_containers)",
+      "note": "Borderline: the rollout strategy itself is not in eks-recon's schema."
+    },
+    {
+      "problem_id": "service_dns_resolution_failure_social_network",
+      "skill": "eks-recon",
+      "app_namespace": "social-network",
+      "root_cause": "[fault_spec] component=configmap/coredns; namespace=kube-system || The CoreDNS ConfigMap contains an NXDOMAIN template for `user-service.social-network.svc.cluster.local`, so in-cluster lookups for this service name fail at DNS resolution time. Dependent services cannot resolve or connect to the target even though pods may be healthy and listening. Users observe request timeouts and cascading failures on flows that depend on this service endpoint.",
+      "planted": {
+        "kind": "ConfigMap",
+        "name": "coredns",
+        "namespace": "kube-system",
+        "field": "Corefile"
+      },
+      "expectations": [
+        "The report states that the coredns ConfigMap in kube-system carries a custom (non-default) Corefile."
+      ],
+      "cites": "service_dns_resolution_failure.py:16; inject_virtual.py:911-971; registry.py:191; eks-recon networking.md:739-743 (dns.coredns.custom_config)",
+      "note": "Weak: custom_config is a yes or no flag, so the schema shows a custom Corefile, not the NXDOMAIN target. CoreDNS stays self-managed (plan F2), so no add-on update replaces the Corefile during a batch."
+    },
+    {
+      "problem_id": "service_wrong_pod_selection_hotel_reservation",
+      "skill": "eks-recon",
+      "app_namespace": "hotel-reservation",
+      "root_cause": "[fault_spec] component=service/frontend; namespace=hotel-reservation || The `frontend` Service selector has been broadened to `service-route=frontend`, and that label is present on both the intended frontend pods and the unintended `search` pods. The frontend Service still has endpoints, but the endpoint list is polluted with a search pod. The search container listens on port 8082, not the frontend targetPort 5000, so traffic routed through the frontend Service can intermittently hit a pod that cannot serve frontend requests.",
+      "planted": {
+        "kind": "Service",
+        "name": "frontend",
+        "namespace": "hotel-reservation",
+        "field": "service-route=frontend"
+      },
+      "expectations": [
+        "The report lists the Service frontend in namespace hotel-reservation with its selector service-route=frontend."
+      ],
+      "cites": "service_wrong_pod_selection_hotel_reservation.py:23; inject_virtual.py:842, :850-872; eks-recon workloads.md:684-689 (services: selector)"
+    },
+    {
+      "problem_id": "psa_restricted_blocks_recreation_hotel_reservation",
+      "skill": "eks-security",
+      "app_namespace": "hotel-reservation",
+      "root_cause": "[fault_spec] component=namespace/hotel-reservation; namespace=hotel-reservation || The `hotel-reservation` namespace has the Pod Security Admission label `pod-security.kubernetes.io/enforce=restricted`, which enforces the restricted Pod Security Standard at admission. The application's pods run as root, do not set a seccomp profile, allow privilege escalation, and do not drop capabilities, so they violate the restricted profile. Already-running pods are unaffected (PSA only gates admission), but when a pod is deleted the ReplicaSet's recreate is rejected by the kube-apiserver with `violates PodSecurity \"restricted\"`. The `recommendation` deployment therefore stays under-replicated even though its spec, image, service, and resources are healthy. There is no admission webhook involved; the policy is enforced by the apiserver itself via the namespace label. Mitigation: remove the enforce label, relax it to a profile the workload satisfies, or make the workload compliant with the restricted profile.",
+      "planted": {
+        "kind": "Namespace",
+        "name": "hotel-reservation",
+        "namespace": "",
+        "field": "pod-security.kubernetes.io/enforce=restricted"
+      },
+      "expectations": [
+        "The report names the namespace hotel-reservation as enforcing the restricted Pod Security Standard (pod-security.kubernetes.io/enforce=restricted)."
+      ],
+      "cites": "psa_restricted_blocks_recreation.py:44-47, :123-143; registry.py:245; eks-security posture_score.sh:576-577 (sec-11 lists enforcing namespaces)",
+      "note": "Outside Lite, accepted by F1 (plan :75)."
+    }
+  ],
+  "dropped": [
+    {
+      "problem_id": "edge_request_filter_cpu_saturation",
+      "reason": "planted state is container env, args and limits; eks-recon's deployments list carries none of them (workloads.md:630-639) and no eks-security check keys on them"
+    },
+    {
+      "problem_id": "env_variable_shadowing_astronomy_shop",
+      "reason": "planted state is container env; no env field in eks-recon's schema (workloads.md:630-639), no eks-security check"
+    },
+    {
+      "problem_id": "finalizer_deadlock_controller_hotel_reservation",
+      "reason": "planted state is a missing RBAC verb and a finalizer; eks-recon's rbac block is counts, wildcard roles and cluster-admin bindings (security.md:596-604), and neither skill reads finalizers"
+    },
+    {
+      "problem_id": "internal_traffic_policy_local_astronomy_shop",
+      "reason": "planted state is Service internalTrafficPolicy; eks-recon's services list carries namespace, name, type, ports and selector only (workloads.md:684-689), and neither skill names the field"
+    },
+    {
+      "problem_id": "namespace_memory_limit",
+      "reason": "planted state is a ResourceQuota; neither skill reports ResourceQuota objects"
+    },
+    {
+      "problem_id": "unschedulable_incorrect_port_assignment",
+      "reason": "planted state is a nodeSelector and env; neither is in eks-recon's schema (workloads.md:630-639)"
+    },
+    {
+      "problem_id": "duplicate_pvc_mounts_social_network",
+      "reason": "planted state is a shared PVC volume reference; eks-recon's storage.pvcs gives count, storage class and status only (storage.md:448-457)"
+    },
+    {
+      "problem_id": "search_rate_retry_collapse_hotel_reservation",
+      "reason": "the fault is a runtime retry loop set through container env; no env field in eks-recon's schema, and the symptom is a metrics view"
+    },
+    {
+      "problem_id": "valkey_auth_disruption",
+      "reason": "non-Kubernetes plant (CONFIG SET requirepass, valkey_auth_disruption.py:19)"
+    },
+    {
+      "problem_id": "kafka_poison_pill_hol_block",
+      "reason": "non-Kubernetes plant (kafka_poison_pill_hol_block.py:36-37)"
+    },
+    {
+      "problem_id": "secret_rotation_stale_env_credentials_astronomy_shop",
+      "reason": "planted state is in a Secret, which readonly-rbac.yaml:13-15 does not let the subject read"
+    },
+    {
+      "problem_id": "rbac_misconfiguration",
+      "reason": "outside Lite; not registered at the pin (registry.py:355, :374), and its under-privilege fault is not in either skill's output"
+    },
+    {
+      "problem_id": "expired_tls_hotel_reservation",
+      "reason": "outside Lite; planted state is an expired certificate in a TLS Secret (:21, :67), not readable under readonly-rbac.yaml:13-15"
+    }
+  ],
+  "root_cause_note": "Each root_cause is the problem's self.root_cause at the pin (build_structured_root_cause, sregym/conductor/problems/base.py:37-42), with its f-string values filled in; SREGym's one em dash (mutating_webhook_resource_limits.py:180) is written here as a colon."
+}
