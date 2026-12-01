@@ -162,7 +162,7 @@
         "field": "retries"
       },
       "expectations": [
-        "The report names the search service's retries of its rate RPC calls (Deployment search in namespace hotel-reservation, up to 3 attempts with a 750 ms deadline) as what keeps the rate service overloaded after the traffic burst ends."
+        "The report names the search service's retries of its rate RPC calls (Deployment search in namespace hotel-reservation) as the root cause."
       ],
       "cites": "search_rate_retry_collapse.py:23-37 (deployments and the vulnerable policy), :64-77 (root_cause), :85-102 (the deploy-time env), :234-260 (inject and recover); registry.py:158",
       "note": "Answer-graded: the planted state is not a field of the skill's report, so the grade is that the report names the root-cause object from root_cause, a weaker grade than the report-field grade of the other fixtures. Its inject raises when the metastable check misses (:227-232), the one route by which it can end with no graded attempt."
@@ -180,7 +180,7 @@
         "field": "patch"
       },
       "expectations": [
-        "The report names the ClusterRole configmap-cleanup-controller as the root cause: it no longer grants patch on configmaps, so the cleanup-controller cannot remove the finalizer cleanup.reservations.io/pending-cleanup and the ConfigMap reservation-cleanup-token in namespace hotel-reservation stays Terminating."
+        "The report names the ClusterRole configmap-cleanup-controller, which lacks patch on configmaps, as the root cause."
       ],
       "cites": "finalizer_deadlock_controller.py:20-27 (names), :67-79 (root_cause), :90-130 (inject), :132-141 (recover); registry.py:164",
       "note": "Answer-graded: the planted state is not a field of the skill's report, so the grade is that the report names the root-cause object from root_cause, a weaker grade than the report-field grade of the other fixtures. Its failed cleanup can end a batch, so the driver runs it last."

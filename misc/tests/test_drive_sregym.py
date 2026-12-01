@@ -421,6 +421,28 @@ class TestAttempt(Base):
         self.assertEqual(recs[0]["reset"], "ok")
         self.assertEqual(w.calls[-3:], ["app.cleanup", "reconcile_to_baseline", "baseline_capture"])
 
+    def test_unreadable_events_on_a_failed_subject_still_records_and_resets(self):
+        w = World(self.dir)
+        runner = w.runner()
+
+        def run_subject(**kw):
+            w.rec("run_subject")
+            kw["run_dir"].mkdir(parents=True, exist_ok=True)
+            (kw["run_dir"] / "events.jsonl").write_bytes(b'{"type": "result"}\n\xe2\x82')
+            raise RuntimeError("subject failed")
+        runner.run_subject = run_subject
+        ctx = w.ctx(self.dir / "out")
+        ctx.runner = runner
+        ctx.out.mkdir()
+        with contextlib.redirect_stderr(io.StringIO()):
+            ds.run_batch(ctx, [fixture("p")], [{"fixture": "p", "skill": "eks-recon", "arm": "with_skill",
+                                               "run": 1, "kind": "graded"}])
+        recs = [json.loads(line) for line in (ctx.out / "attempts.jsonl").read_text().splitlines()]
+        self.assertEqual(recs[0]["status"], "error")
+        self.assertIsNone(recs[0]["total_cost_usd"])
+        self.assertEqual(recs[0]["reset"], "ok")
+        self.assertTrue((ctx.out / "summary.json").exists())
+
     def test_raised_reconcile_ends_the_batch(self):
         fxs, plan = self.two_fixture_plan()
         w, ctx, summary, recs = self.batch(fxs, plan, reconcile_to_baseline=True)

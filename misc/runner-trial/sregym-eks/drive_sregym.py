@@ -642,8 +642,11 @@ def run_attempt(ctx: SimpleNamespace, fx: dict, item: dict) -> dict:
                     raise
                 except Exception as e:
                     if rec["status"] is None:
-                        rec.update(status="error", reason=f"attempt: {type(e).__name__}: {e}",
-                                   total_cost_usd=drive_c1.last_result(run_dir / "events.jsonl")[0].get("total_cost_usd"))
+                        try:
+                            cost = drive_c1.last_result(run_dir / "events.jsonl")[0].get("total_cost_usd")
+                        except Exception:
+                            cost = None
+                        rec.update(status="error", reason=f"attempt: {type(e).__name__}: {e}", total_cost_usd=cost)
                 if not built["v"]:
                     return rec   # nothing was deployed: no conductor or problem instance was built
                 try:
