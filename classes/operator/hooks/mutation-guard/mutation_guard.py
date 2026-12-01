@@ -81,6 +81,12 @@ MAX_DEPTH = 8
 # Largest measured candidate whose worst nested case stays below one second.
 MAX_BRACE_OUTPUT = 524288
 MAX_BRACE_WORK = 524288
+# Most here-document operators read in one command. Everyday commands hold
+# far fewer; past it the hook stops reading, so the scan stays bounded.
+MAX_HEREDOCS = 64
+# Most here-document delimiter text read in one command, so one long
+# delimiter word, or many that overlap, cannot slow the hook past its timeout.
+MAX_HEREDOC_WORK = 65536
 ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 BRACE_SEQUENCE = re.compile(r"\{(?:[+-]?\d+\.\.[+-]?\d+|[A-Za-z]\.\.[A-Za-z])(?:\.\.[+-]?\d+)?\}")
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
@@ -230,13 +236,15 @@ def _heredoc_word_from(text, i, last_dq):
     return text[word_start:i] if i > word_start else None
 
 
-
-def _heredoc_at(text, start):
+def _heredoc_at(text, start, budget):
     """Return a here-document delimiter at an unquoted <<, plus its tab rule."""
     found = None if text.startswith("<<<", start) else _heredoc_word(text, start)
     if not found:
         return None
     dash, delimiter_word = found
+    budget[0] -= len(delimiter_word)
+    if budget[0] < 0:
+        raise Unreadable(f"here-document words exceed {MAX_HEREDOC_WORK} characters")
     joined, single_quoted, k = [], False, 0
     while k < len(delimiter_word):
         if not single_quoted and delimiter_word.startswith("\\\n", k):
@@ -259,7 +267,7 @@ def _heredoc_at(text, start):
 
 def _bash_marked(text, substitution_scan=False):
     """Text after Bash quoting, comments, and here-doc bodies are read."""
-    out, pending, j = [], [], 0
+    out, pending, j, heredocs, budget = [], [], 0, 0, [MAX_HEREDOC_WORK]
     while j < len(text):
         c = text[j]
         if c == "\n" and pending:
@@ -282,7 +290,10 @@ def _bash_marked(text, substitution_scan=False):
             out.append("<<<")
             j += 3
         elif text.startswith("<<", j):
-            heredoc = _heredoc_at(text, j)
+            heredocs += 1
+            if heredocs > MAX_HEREDOCS:
+                raise Unreadable(f"more than {MAX_HEREDOCS} here-document operators")
+            heredoc = _heredoc_at(text, j, budget)
             if heredoc:
                 pending.append(heredoc)
             out.append(c)

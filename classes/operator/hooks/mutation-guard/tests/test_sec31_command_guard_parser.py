@@ -37,6 +37,7 @@ UNREADABLE_BYPASSES = {
     "brace_sequence_plus_verb": "kubectl de{l..l..+1}ete pod x",
     "brace_sequence_plus_command": "kube{c..c..+1}tl delete pod x",
     "brace_sequence_plus_number": "ec{+2..2}",
+    "heredoc_operators_65": "echo " + "<<a " * 65,
 }
 
 GUARD_BYPASSES = {
@@ -103,6 +104,8 @@ GUARD_BYPASSES = {
 NEAR_FORMS = {
     "comment_quotes": "printf ok # a real comment with ' and \" quotes",
     "heredoc_body_quotes": "cat <<EOF\na real body with ' and \" quotes\nEOF",
+    "heredoc_operators_64": "echo " + "<<a " * 64,
+    "several_here_documents": "cat <<EOF > a.txt\nhello\nEOF\ncat <<'EOT' > b.txt\nthere\nEOT\ncat <<-END\n\tindented\n\tEND",
     "brace_expansion_argument": "printf '%s\\n' file{1,2}",
     "brace_product_paths": "mkdir -p {dev,stage,prod}/{app,infra}/{tf,helm}",
     "brace_product_word": "echo {a,b}{c,d}{e,f}{g,h}",
@@ -144,6 +147,8 @@ LINEAR_SCAN_SUFFIXES = {
     "open_text_braces_8000": "{a" * 8000,
     "heredoc_open_quote_backslash_24": '<<"' + "\\!" * 24,
     "heredoc_open_quote_backslash_1000": '<<"' + "\\!" * 1000,
+    "heredoc_operators_4000": '<<"' * 4000,
+    "heredoc_long_words_64": '<<"' * 64 + "x" * 400000,
 }
 TIME_LIMIT_SECONDS = 1.5
 BOUND_ABOVE_65536 = "echo " + "{a,b}" * 13
