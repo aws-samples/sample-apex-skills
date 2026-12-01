@@ -103,24 +103,175 @@ def _tokens(text):
         return re.sub(r"[;&|()]", " ; ", text).split()
 
 
-def _parts(tokens):
-    part = []
+# Bash punctuation that remains word text when quoted or escaped. It is restored
+# only after command splitting, so quoted { } ! retain their provenance too.
+MARK = {ord(c): 0xE000 + k for k, c in enumerate(";&|(){}!")}
+UNMARK = {v: chr(k) for k, v in MARK.items()}
+ANSI_C = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r",
+          "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+ANSI_C_NUM = {"x": re.compile("[0-9A-Fa-f]{1,2}"), "u": re.compile("[0-9A-Fa-f]{1,4}"),
+              "U": re.compile("[0-9A-Fa-f]{1,8}"), "0": re.compile("[0-7]{1,3}")}
+COMPOUND = {"if", "then", "else", "elif", "while", "until", "do", "time", "coproc"}
+
+
+class Unreadable(Exception):
+    """Shell text that the guard intentionally blocks instead of guessing."""
+
+
+def _ansi_c(body):
+    """Decode a Bash ANSI-C quoted body, with non-ASCII represented as non-ASCII."""
+    out, k = [], 0
+    while k < len(body):
+        c, e = body[k], body[k + 1:k + 2]
+        k += 2
+        if c != "\\" or not e:
+            out.append(c)
+            k -= 1
+        elif e in ANSI_C:
+            out.append(ANSI_C[e])
+        elif e == "c" and k < len(body):
+            out.append("\x7f" if body[k] == "?" else chr(ord(body[k].upper()) & 0x1f))
+            k += 1 + (body[k:k + 2] == "\\\\")
+        else:
+            match = ANSI_C_NUM[e].match(body, k) if e in "xuU" else ANSI_C_NUM["0"].match(body, k - 1)
+            if match and e in "xuU":
+                value = int(match.group(), 16)
+                out.append(chr(value) if value < 0x80 or e == "x" else "" if value > 0x7FFFFFFF else "\ufffd")
+                k = match.end()
+            elif match:
+                out.append(chr(int(match.group(), 8) & 0xFF))
+                k = match.end()
+            else:
+                out.append(c + e)
+    return "".join(out).split("\0")[0]
+
+
+def _quote_end(text, start, quote, escapes):
+    j = start
+    while j < len(text):
+        if escapes and text[j] == "\\":
+            j += 2
+        elif text[j] == quote:
+            return j + 1
+        else:
+            j += 1
+    return len(text) + 1
+
+
+def _heredoc_at(text, start):
+    """Return a here-document delimiter at an unquoted <<, plus its tab rule."""
+    match = re.match(r"<<(-?)[ \t]*((?:\\.|'[^']*'|\"(?:\\.|[^\"])*\"|[^\s;&|()])+)", text[start:])
+    if not match or text.startswith("<<<", start):
+        return None
+    try:
+        words = shlex.split(match.group(2), comments=False, posix=True)
+    except ValueError:
+        return None
+    return (words[0], bool(match.group(1))) if len(words) == 1 else None
+
+
+def _bash_marked(text):
+    """Text for shlex after Bash quoting, comments, and here-doc bodies are read."""
+    out, pending, j = [], [], 0
+    while j < len(text):
+        c = text[j]
+        if c == "\n" and pending:
+            out.append(c)
+            j += 1
+            for delimiter, strip_tabs in pending:
+                while j < len(text):
+                    end = text.find("\n", j)
+                    end = len(text) if end < 0 else end
+                    line = text[j:end]
+                    out.append("\n" if end < len(text) else "")
+                    j = end + (end < len(text))
+                    if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                        break
+            pending = []
+        elif c == "#" and (j == 0 or text[j - 1] in " \t\n;&|()"):
+            end = text.find("\n", j)
+            j = len(text) if end < 0 else end
+        elif text.startswith("<<", j):
+            heredoc = _heredoc_at(text, j)
+            if heredoc:
+                pending.append(heredoc)
+            out.append(c)
+            j += 1
+        elif c == "\\":
+            out.append(c + text[j + 1:j + 2].translate(MARK))
+            j += 2
+        elif text.startswith("$$", j):
+            out.append("$$")
+            j += 2
+        elif c in "'\"" or text.startswith("$'", j):
+            ansi = c == "$"
+            quote = "'" if ansi else c
+            end = _quote_end(text, j + 2 if ansi else j + 1, quote, ansi or quote == '"')
+            if end > len(text):
+                out.append(text[j:])
+                break
+            segment = ("'" + _ansi_c(text[j + 2:end - 1]).replace("'", "'\"'\"'") + "'") if ansi else text[j:end]
+            out.append(segment.translate(MARK))
+            j = end
+        else:
+            out.append(c)
+            j += 1
+    return "".join(out)
+
+
+def _brace_expanded(text):
+    """Represent each unquoted comma brace expansion as the words Bash produces."""
+    separators = " \t\r\n;&|()"
+    for _ in range(MAX_DEPTH):
+        left = text.find("{")
+        while left >= 0:
+            right = text.find("}", left + 1)
+            if right < 0:
+                return text
+            body = text[left + 1:right]
+            if "," in body and "{" not in body and "\n" not in body:
+                start, end = left, right + 1
+                while start and text[start - 1] not in separators:
+                    start -= 1
+                while end < len(text) and text[end] not in separators:
+                    end += 1
+                prefix, suffix = text[start:left], text[right + 1:end]
+                words = [prefix + arm + suffix for arm in body.split(",")]
+                text = text[:start] + " ".join(words) + text[end:]
+                break
+            left = text.find("{", left + 1)
+        else:
+            return text
+    raise Unreadable("more than eight brace expansions")
+
+
+def _parts(tokens, reserved=False):
+    """Commands in tokens; reserved mode keeps { } ! when they are arguments."""
+    part, first = [], True
     for t in tokens:
-        if t in ("{", "}", "!") or set(t) <= set(";&|()"):
+        if t in ("{", "}", "!") and (first or not reserved) or (t and set(t) <= set(";&|()")):
             if part:
                 yield part
-            part = []
+            part, first = [], True
         else:
             part.append(t)
+            first = first and t in COMPOUND
     if part:
         yield part
+
+
+def _env_split_option(opt):
+    if opt.startswith("--"):
+        key = opt[2:].partition("=")[0]
+        return bool(key) and "split-string".startswith(key)
+    return opt.startswith("-") and "S" in opt[1:]
 
 
 def _command(part):
     """The part's command word (its last path segment) and arguments, prefixes dropped."""
     i = 0
     while i < len(part):
-        if ASSIGN.match(part[i]):
+        if ASSIGN.match(part[i]) or not part[i]:
             i += 1
             continue
         name = part[i].rsplit("/", 1)[-1]
@@ -132,6 +283,8 @@ def _command(part):
             i += 1
             if opt == "--":
                 break
+            if name == "env" and _env_split_option(opt):
+                raise Unreadable(f"env {opt}")
             if "=" not in opt and opt in PREFIXES[name]:
                 i += 1
         if name == "timeout":
@@ -152,8 +305,22 @@ def simple_commands(text, depth=0):
         return
     for body in _subst_bodies(text):
         yield from simple_commands(body, depth + 1)
+    shell_text = text
     text = text.replace("\n", " ; ").replace("`", " ; ")
-    for part in _parts(_tokens(text)):
+    tokens = _tokens(text)
+    parts = list(_parts(tokens))
+    marked = _bash_marked(shell_text).replace("\n", " ; ").replace("`", " ; ")
+    bash_texts = [marked]
+    expanded = _brace_expanded(marked)
+    if expanded != marked:
+        bash_texts.append(expanded)
+    seen = set(map(tuple, parts))
+    for part in _parts(tokens if bash_texts == [text] else _tokens(" ; ".join(bash_texts)), reserved=True):
+        part = [word.translate(UNMARK) for word in part]
+        if tuple(part) not in seen:
+            seen.add(tuple(part))
+            parts.append(part)
+    for part in parts:
         word, args = _command(part)
         if word is None:
             continue
@@ -182,7 +349,8 @@ def positionals(args, takes_value):
             if "=" not in a and a in takes_value:
                 i += 1
             continue
-        out.append(a)
+        if a:
+            out.append(a)
     return out
 
 
@@ -262,12 +430,15 @@ def helm_reads_secret(args):
 
 
 def shell_reason(command):
-    for word, args in simple_commands(command):
-        if word == "kubectl" and kubectl_reads_secret(args):
-            return "this kubectl command reads Kubernetes Secrets: kubectl " + " ".join(args)
-        if word == "helm" and helm_reads_secret(args):
-            return ("this helm command reads Helm's release records, which Helm keeps in "
-                    "Secrets: helm " + " ".join(args))
+    try:
+        for word, args in simple_commands(command):
+            if word == "kubectl" and kubectl_reads_secret(args):
+                return "this kubectl command reads Kubernetes Secrets: kubectl " + " ".join(args)
+            if word == "helm" and helm_reads_secret(args):
+                return ("this helm command reads Helm's release records, which Helm keeps in "
+                        "Secrets: helm " + " ".join(args))
+    except Unreadable as error:
+        return f"this command has shell text the hook does not read: {error}"
     return None
 
 
