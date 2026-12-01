@@ -223,6 +223,8 @@ def _bash_marked(text, substitution_scan=False):
                 pending.append(heredoc)
             out.append(c)
             j += 1
+        elif c == "\\" and text[j + 1:j + 2] == "\n":
+            j += 2
         elif c == "\\":
             segment = c + text[j + 1:j + 2].translate(MARK)
             out.append(segment.replace("$", "\ue100") if substitution_scan else segment)
@@ -243,6 +245,8 @@ def _bash_marked(text, substitution_scan=False):
                 segment = "'" + _ansi_c(text[j + 2:end - 1]).replace("'", "'\"'\"'") + "'"
             else:
                 segment = text[j:end]
+                if quote == '"':
+                    segment = segment.replace("\\\n", "")
             if substitution_scan and quote == "'":
                 segment = segment.translate(MARK).replace("$", "\ue100")
             elif not substitution_scan:
@@ -257,31 +261,25 @@ def _bash_marked(text, substitution_scan=False):
 
 def _brace_once(word):
     """Return the leftmost comma-brace expansion as (prefix, arms, suffix)."""
-    left = word.find("{")
-    while left >= 0:
-        depth, right = 1, left + 1
-        while right < len(word) and depth:
-            depth += {"{": 1, "}": -1}.get(word[right], 0)
-            right += 1
-        if depth:
-            return None
-        if left and word[left - 1] == "$":
-            left = word.find("{", right)
-            continue
-        body = word[left + 1:right - 1]
-        arms, depth, begin = [], 0, 0
-        for k, char in enumerate(body):
-            if char == "{" :
-                depth += 1
-            elif char == "}":
-                depth -= 1
-            elif char == "," and depth == 0:
-                arms.append(body[begin:k])
-                begin = k + 1
-        if arms:
-            arms.append(body[begin:])
-            return word[:left], arms, word[right:]
-        left = word.find("{", left + 1)
+    stack, nested = [], None
+    for right, char in enumerate(word):
+        if char == "{":
+            suppressed = bool(stack and stack[-1][2]) or (right > 0 and word[right - 1] == "$")
+            stack.append((right, [], suppressed))
+        elif char == "," and stack and not stack[-1][2]:
+            stack[-1][1].append(right)
+        elif char == "}" and stack:
+            left, commas, suppressed = stack.pop()
+            if commas and not suppressed:
+                boundaries = [left] + commas + [right]
+                arms = [word[boundaries[k] + 1:boundaries[k + 1]]
+                        for k in range(len(boundaries) - 1)]
+                expansion = (word[:left], arms, word[right + 1:])
+                if not stack:
+                    return expansion
+                nested = (left, expansion) if nested is None or left < nested[0] else nested
+            elif not stack and nested:
+                return nested[1]
     return None
 
 
@@ -296,10 +294,10 @@ def _brace_expanded(text, budget):
                 break
             count = sum(len(expansion[1]) if expansion else 1 for _, expansion in todo)
             size = sum(
-                sum(len(prefix) + len(arm) + len(suffix) for arm in arms)
-                if expansion else len(word)
+                len(prefix) + len(arm) + len(suffix)
                 for word, expansion in todo
-                for prefix, arms, suffix in ([expansion] if expansion else [("", (), "")])
+                for prefix, arms, suffix in [expansion or ("", (word,), "")]
+                for arm in arms
             ) + max(0, count - 1)
             if size > budget[0]:
                 raise Unreadable(f"brace expansion output exceeds {MAX_BRACE_OUTPUT} characters")
@@ -331,8 +329,7 @@ def _parts(tokens, reserved=False):
 
 def _env_long_option(opt):
     key = opt[2:].partition("=")[0]
-    choices = ("ignore-environment", "null", "unset", "chdir", "split-string", "debug",
-               "help", "version", "block-signal", "default-signal", "ignore-signal", "list-signal")
+    choices = ("unset", "chdir", "split-string", "argv0")
     matches = [choice for choice in choices if choice.startswith(key)]
     return matches[0] if key and len(matches) == 1 else None
 
@@ -344,14 +341,14 @@ def _env_option(part, i, check_env_split):
         name = _env_long_option(opt)
         if check_env_split and name == "split-string":
             raise Unreadable(f"env {opt}")
-        if name in ("unset", "chdir") and "=" not in opt:
+        if name in ("unset", "chdir", "argv0") and "=" not in opt:
             i += 1
         return i
     chars = opt[1:]
     for k, char in enumerate(chars):
         if check_env_split and char == "S":
             raise Unreadable(f"env {opt}")
-        if char in "uCPLU":
+        if char in "uCPLUa":
             return i if k + 1 < len(chars) else i + 1
     return i
 
@@ -513,13 +510,17 @@ TERRAFORM_SUB_WRITES = {"state": {"mv", "push", "replace-provider", "rm"}, "work
 EKSCTL_READS = {"get", "info", "version", "help", "completion"}
 
 
+def _check_guarded_words(*words):
+    if any(BRACE_SEQUENCE.search(word) for word in words):
+        raise Unreadable("brace sequence in a guarded verb word")
+
+
 def kubectl_writes(args):
     pos = positionals(args, KUBECTL_VALUE_FLAGS)
     if not pos or dry_run(args) in ("client", "server"):
         return False
     verb, sub = pos[0], pos[1] if len(pos) > 1 else ""
-    if BRACE_SEQUENCE.search(verb):
-        raise Unreadable("brace sequence in a guarded verb word")
+    _check_guarded_words(verb, sub)
     if verb == "apply" and sub == "view-last-applied":
         return False
     return verb in KUBECTL_WRITES or sub in KUBECTL_SUB_WRITES.get(verb, ())
@@ -527,8 +528,8 @@ def kubectl_writes(args):
 
 def helm_writes(args):
     pos = positionals(args, HELM_VALUE_FLAGS)
-    if pos and BRACE_SEQUENCE.search(pos[0]):
-        raise Unreadable("brace sequence in a guarded verb word")
+    if pos:
+        _check_guarded_words(pos[0])
     return bool(pos) and pos[0] in HELM_WRITES and dry_run(args) not in ("client", "server")
 
 
@@ -537,11 +538,14 @@ def terraform_writes(args):
     if not pos:
         return False
     sub = pos[1] if len(pos) > 1 else ""
+    _check_guarded_words(pos[0], sub)
     return pos[0] in TERRAFORM_WRITES or sub in TERRAFORM_SUB_WRITES.get(pos[0], ())
 
 
 def eksctl_writes(args):
     pos = [a for a in args if not a.startswith("-")]
+    if pos:
+        _check_guarded_words(*pos[:2])
     return bool(pos) and pos[0] not in EKSCTL_READS
 
 
@@ -557,6 +561,8 @@ def aws_op_writes(service, operation):
 
 def aws_writes(args):
     pos = positionals(args, AWS_VALUE_FLAGS)
+    if pos:
+        _check_guarded_words(*pos[:2])
     return len(pos) >= 2 and aws_op_writes(pos[0], pos[1])
 
 

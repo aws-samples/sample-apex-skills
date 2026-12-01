@@ -1,7 +1,11 @@
 """Regression tests for static shell forms that previously bypassed both guards."""
 
 import importlib.util
+import json
 from pathlib import Path
+import subprocess
+import sys
+import time
 
 import pytest
 
@@ -44,6 +48,11 @@ GUARD_BYPASSES = {
         "env_bundled_user": "env -iU nobody kubectl get secrets -o yaml",
         "env_abbreviated_unset": "env --uns HOME kubectl get secrets -o yaml",
         "env_abbreviated_chdir": "env --chd /tmp kubectl get secrets -o yaml",
+        "env_argv0_short": "env -a foo kubectl get secrets -o yaml",
+        "env_argv0_long": "env --argv0 foo kubectl get secrets -o yaml",
+        "env_argv0_equals": "env --argv0=foo kubectl get secrets -o yaml",
+        "line_continuation_command": "kube\\\nctl get secrets -o yaml",
+        "line_continuation_verb": "kubectl ge\\\nt secrets -o yaml",
     },
     "mutation_guard": {
         "locale_translatable_quote": "kubectl $\"delete\" pod x",
@@ -61,6 +70,16 @@ GUARD_BYPASSES = {
         "quoted_control_argument": "kubectl --context ';' delete pod x",
         "compound_command": "if kubectl delete pod x; then :; fi",
         "ansi_c_guarded_verb": "kubectl $'\\x64elete' pod x",
+        "env_argv0_short": "env -a foo kubectl delete pod x",
+        "env_argv0_long": "env --argv0 foo kubectl delete pod x",
+        "env_argv0_equals": "env --argv0=foo kubectl delete pod x",
+        "brace_sequence_terraform_apply": "terraform ap{p..p}ly",
+        "brace_sequence_terraform_destroy": "terraform de{s..s}troy",
+        "brace_sequence_kubectl_subverb": "kubectl rollout re{s..s}tart deploy x",
+        "brace_sequence_eksctl": "eksctl de{l..l}ete cluster x",
+        "brace_sequence_aws": "aws eks de{l..l}ete-cluster --name x",
+        "line_continuation_command": "kube\\\nctl delete pod x",
+        "line_continuation_verb": "kubectl del\\\nete pod x",
     },
 }
 
@@ -90,6 +109,7 @@ NEAR_FORMS = {
     "emr_shorthand_object": "echo EbsConfiguration={VolumeSpecification:{VolumeType=gp3,SizeInGB=100}}",
     "substitution_text_in_heredoc": "cat <<'EOF'\n$(env -S 'printf ok')\nEOF",
     "backtick_text_in_heredoc": "cat <<'EOF'\n`env -S 'printf ok'`\nEOF",
+    "line_continuation_in_single_quotes": "printf '%s' 'kube\\\nctl delete pod x; kubectl get secrets'",
 }
 
 TIMING_BYPASSES = {
@@ -100,6 +120,13 @@ TIMING_BYPASSES = {
     "here_string_mutation": "cat <<<x\nenv -S 'kubectl delete pod x'",
     "here_string_secret": "cat <<<x\nenv -S 'kubectl get secrets -o yaml'",
 }
+
+LINEAR_SCAN_SUFFIXES = {
+    "matching_braces_8000": "{" * 8000 + "}" * 8000,
+    "open_text_braces_8000": "{a" * 8000,
+}
+TIME_LIMIT_SECONDS = 1.5
+BOUND_ABOVE_65536 = "echo " + "{a,b}" * 13
 
 
 def load(copy):
@@ -142,11 +169,47 @@ def test_near_form_is_allowed(copy, source, command):
     assert load(copy).shell_reason(command) is None, f"{copy} denied {source}"
 
 
+def timed_hook(copy, command):
+    event = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+    started = time.perf_counter()
+    result = subprocess.run(
+        [sys.executable, str(ROOT / COPIES[copy]), "--mode", "block"],
+        input=event,
+        text=True,
+        capture_output=True,
+        timeout=TIME_LIMIT_SECONDS,
+        check=False,
+    )
+    return result, time.perf_counter() - started
+
+
 @pytest.mark.parametrize("copy", COPIES)
-@pytest.mark.parametrize("source,command", TIMING_BYPASSES.items())
-def test_timing_bypass_is_denied(copy, source, command):
-    assert len(command) == 148 if source.endswith("148") else len(command) == 995 if source.endswith("995") else True
-    assert load(copy).shell_reason(command), f"{copy} allowed {source}"
+def test_timing_bypass_is_denied(copy):
+    cases = dict(TIMING_BYPASSES)
+    protected = "kubectl get secrets -o yaml" if copy.startswith("secret_deny") else "kubectl delete pod x"
+    cases.update((source, protected + "; echo " + suffix)
+                 for source, suffix in LINEAR_SCAN_SUFFIXES.items())
+    for source, command in cases.items():
+        if source.endswith("148"):
+            assert len(command) == 148
+        elif source.endswith("995"):
+            assert len(command) == 995
+        result, elapsed = timed_hook(copy, command)
+        assert elapsed < TIME_LIMIT_SECONDS, f"{copy} took {elapsed:.3f}s on {source}"
+        assert result.returncode == 2, f"{copy} allowed {source}"
+
+
+@pytest.mark.parametrize("copy", COPIES)
+def test_nested_inner_brace_still_expands(copy):
+    module = load(copy)
+    assert module._brace_expanded("{x{a,b}}", [module.MAX_BRACE_OUTPUT]) == "{xa} {xb}"
+
+
+@pytest.mark.parametrize("copy", COPIES)
+def test_bound_above_old_limit_is_allowed(copy):
+    result, elapsed = timed_hook(copy, BOUND_ABOVE_65536)
+    assert elapsed < TIME_LIMIT_SECONDS, f"{copy} took {elapsed:.3f}s on bound control"
+    assert result.returncode == 0, f"{copy} denied bound control"
 
 
 @pytest.mark.parametrize("copy", COPIES)
