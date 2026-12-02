@@ -169,6 +169,44 @@ class CheckHygienePlaceholders(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("negative indices (1-indexed): [21]", res.stdout)
 
+    def edit_case(self, index: int, **fields) -> None:
+        def change(data):
+            data["evals"][index].update(fields)
+        self.edit_json("evals.json", change)
+
+    def assert_case_warns(self, *texts: str) -> None:
+        res = self.run_check()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        for text in texts:
+            self.assertIn(text, res.stdout)
+
+    def test_list_or_object_id_warns_and_goes_on(self):
+        for value, kind in ((["a"], "a list"), ({"a": 1}, "an object")):
+            with self.subTest(value=value):
+                self.edit_case(0, id=value)
+                self.edit_case(1, files=5)
+                self.assert_case_warns(
+                    f"evals.json prompt index 0: id must not be {kind}",
+                    "evals.json prompt id=2: files must be a list")
+
+    def test_files_not_a_list_warns(self):
+        for value in (5, 1.5, True, "ab", {"a": 1}):
+            with self.subTest(value=value):
+                self.edit_case(0, files=value)
+                self.assert_case_warns("evals.json prompt id=1: files must be a list")
+
+    def test_files_falsy_value_is_empty(self):
+        for value in (None, 0, False, "", {}, []):
+            with self.subTest(value=value):
+                self.edit_case(0, files=value)
+                res = self.run_check()
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_files_non_string_entry_warns(self):
+        self.edit_case(0, files=["eval-1/README.md", 5, ["a"], {"a": 1}, True])
+        self.assert_case_warns(*(f"evals.json prompt id=1: files[{i}] must be a string"
+                                 for i in (1, 2, 3, 4)))
+
 
 if __name__ == "__main__":
     unittest.main()
