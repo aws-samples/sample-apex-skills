@@ -1,6 +1,6 @@
 // Ranking table test for the skill finder, over the real manifest.
 // Run from the repo root: node --experimental-strip-types --test misc/website/src/components/skillSearch.test.ts
-// --experimental-strip-types needs Node 22.6 or later (package.json engines says >=20). No npm
+// --experimental-strip-types needs Node 22.6 or later. No npm
 // script runs this test; CI runs it in .github/workflows/docs-sync.yml.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
