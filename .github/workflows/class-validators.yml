@@ -59,4 +59,4 @@ jobs:
       # fixture events on stdin; no model runs.
       - name: Run the Stop gate and token tag tests
         if: steps.changes.outputs.relevant != 'false'
-        run: pip install 'pytest>=8,<10' && python3 -B -m pytest -q -p no:cacheprovider classes/script/hooks/stop-gate/tests classes/script/hooks/token-tags/tests
+        run: pip install 'pytest>=8,<10' && python3 -B -m pytest -q -p no:cacheprovider classes/script/hooks/stop-gate/tests classes/script/hooks/token-tags/tests classes/operator/hooks/mutation-guard/tests

@@ -85,6 +85,10 @@ def main() -> int:
             triggering = []
         except json.JSONDecodeError:
             triggering = []
+        # hygiene_check warned on a value that is not a list of objects; the
+        # sibling map is not checked on one.
+        if not isinstance(triggering, list) or not all(isinstance(e, dict) for e in triggering):
+            triggering = []
 
         try:
             readme = readme_path.read_text()
@@ -112,6 +116,8 @@ def main() -> int:
             evals_data = json.loads(evals_path.read_text())
         except (FileNotFoundError, json.JSONDecodeError):
             evals_data = {}
+        if not isinstance(evals_data, dict):
+            evals_data = {}
 
         evals_skill_name = evals_data.get("skill_name")
         if evals_skill_name and evals_skill_name != skill:
@@ -121,8 +127,12 @@ def main() -> int:
 
         # 2. Duplicate id values within evals.json.
         prompts = evals_data.get("evals") or []
+        if not isinstance(prompts, list):
+            prompts = []
         seen_ids: dict[Any, int] = {}
         for idx, p in enumerate(prompts):
+            if not isinstance(p, dict):
+                continue
             pid = p.get("id")
             if pid is None:
                 continue
@@ -135,6 +145,9 @@ def main() -> int:
                 )
             else:
                 seen_ids[pid] = idx
+
+        # The checks below read object entries only; hygiene_check warned on the rest.
+        prompts = [p for p in prompts if isinstance(p, dict)]
 
         # --- Additional checks (like the ones above, these append warnings
         #     that fail hygiene; evals.yml runs this gate on every PR
@@ -244,10 +257,9 @@ def main() -> int:
 
         # 7. knowledge_assertions schema validation (if present): the runner's
         #    own validate_assertion, so flat and group entries pass or fail
-        #    here as validate_assertion reads them. validate_assertion compiles a flat entry's
-        #    `pattern` or `patterns` with its `flags`; in a group child it compiles only
-        #    when_parent_matches, not `pattern` or `flags`, so a passing group entry can still
-        #    raise in evaluate() and stop the run. Non-object entries are
+        #    here as validate_assertion reads them. validate_assertion compiles each
+        #    `pattern` or `patterns` with its `flags`, in a flat entry and in a group
+        #    child, and a child's when_parent_matches. Non-object entries are
         #    caught first, since the runner would crash on them.
         for p in prompts:
             ka = p.get("knowledge_assertions")

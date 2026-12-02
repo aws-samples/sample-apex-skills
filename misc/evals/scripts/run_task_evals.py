@@ -1214,6 +1214,9 @@ def evaluate_with_timeouts(
     the evidence and failure_class "timeout"; a worker that raises scores
     failed with the error."""
     timeout = ASSERTION_TIMEOUT_SECONDS if timeout is None else timeout
+    not_a_list = _not_a_list(assertions)
+    if not_a_list is not None:
+        return not_a_list
     ctx = _mp_context()
     results: list[AssertionResult] = []
     for assertion in assertions:
@@ -1257,10 +1260,25 @@ def _merge_assertion_results(results: list[AssertionResult]) -> ProcessAssertion
     )
 
 
+def _not_a_list(assertions: Any) -> ProcessAssertionResults | None:
+    """One failed entry naming the type when the process_assertions value is
+    not a list, so a number does not stop the run and a dict or a string is
+    not scored as its keys or letters; None for a list."""
+    if isinstance(assertions, list):
+        return None
+    return _merge_assertion_results([AssertionResult(
+        assertion=assertions, passed=False,
+        evidence=f"process_assertions must be a list, got {type(assertions).__name__}",
+        failure_class=None, matching_calls=None)])
+
+
 def invalid_run_assertions(assertions: list[dict], reason: str) -> ProcessAssertionResults:
     """Every assertion failed for an invalid run, so the process layer
     counts the run instead of dropping it (as the grader layer does: an
     invalid run's grader pass rate is 0 in the pooled rate)."""
+    not_a_list = _not_a_list(assertions)
+    if not_a_list is not None:
+        return not_a_list
     return _merge_assertion_results([
         AssertionResult(assertion=a, passed=False, evidence=f"invalid run: {reason}",
                         failure_class="invalid_run", matching_calls=None)
@@ -1421,6 +1439,11 @@ def target_cases(target: dict, include_live_only: bool) -> list[dict]:
         for case in json.loads((target["own_eval_dir"] / "evals.json").read_text()).get("evals") or []:
             own.append(dict(case, _source="own", _fixture_root=target["own_eval_dir"]))
     cases = merge_cases(own, load_shared_cases(target["classes"]))
+    for case in cases:
+        exp = case.get("expectations")
+        if "expectations" in case and not (isinstance(exp, list) and all(isinstance(x, str) for x in exp)):
+            raise ValueError(f"{case['_source']}: case id {case.get('id')!r}: "
+                             "expectations must be a list of strings")
     return cases if include_live_only else [c for c in cases if not c.get("live_only")]
 
 
