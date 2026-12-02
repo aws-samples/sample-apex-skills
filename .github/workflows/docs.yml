@@ -12,13 +12,18 @@ on:
       - "examples/**/README.md"
       - "devops-agent/**"
       - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "misc/website/**"
+      - ".github/workflows/docs.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pages
+  # Pull request builds get their own group, so they never cancel a pending deploy.
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
@@ -45,11 +50,16 @@ jobs:
       - run: npm run build
         working-directory: misc/website
 
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - run: node --experimental-strip-types --test misc/website/src/components/skillSearch.test.ts
+
+      # A pull request only builds and tests the site; it uploads and deploys nothing.
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: misc/website/build
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
