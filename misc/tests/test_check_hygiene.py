@@ -141,6 +141,73 @@ class CheckHygienePlaceholders(unittest.TestCase):
         self.set_knowledge([self.FLAT, dict(self.FLAT, type="must-match")])
         self.assert_knowledge_fails("Unknown assertion type: 'must-match'")
 
+    OK_STRUCTURAL = {"type": "file-exists", "path": "README.md"}
+    OK_PROCESS = {"type": "tool-called", "tool": "Bash"}
+    NOT_LISTS = (5, 1.5, True, "abc", {"type": "file-exists"})
+    FALSY_NOT_LISTS = (None, 0, False, "", {})
+
+    def set_case(self, **fields) -> None:
+        def change(data):
+            data["evals"][0].update(fields)
+        self.edit_json("evals.json", change)
+
+    def assert_warns(self, *texts: str) -> str:
+        res = self.run_check()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        for text in texts:
+            self.assertIn(f"evals.json prompt id=1: {text}", res.stdout)
+        return res.stdout
+
+    def test_artifact_non_object_entries_warn_and_go_on(self):
+        self.set_case(artifact_assertions={
+            "structural": [self.OK_STRUCTURAL, "x", 5, None],
+            "validators": [["script"], {"type": "shellcheck"}]})
+        out = self.assert_warns("structural[1] must be an object", "structural[2] must be an object",
+                                "structural[3] must be an object", "validators[0] must be an object")
+        self.assertNotIn("structural[0]", out)
+        self.assertNotIn("validators[1]", out)
+
+    def test_artifact_value_not_a_list_warns(self):
+        for key in ("structural", "validators"):
+            for value in self.NOT_LISTS:
+                with self.subTest(key=key, value=value):
+                    self.set_case(artifact_assertions={key: value})
+                    self.assert_warns(f"{key} must be a list")
+
+    def test_artifact_falsy_value_is_empty(self):
+        self.set_case(artifact_assertions={"structural": None, "validators": 0})
+        res = self.run_check()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_artifact_unhashable_type_warns(self):
+        self.set_case(artifact_assertions={"structural": [{"type": ["x"]}],
+                                           "validators": [{"type": {"a": 1}}]})
+        self.assert_warns("structural[0] has unknown type", "validators[0] has unknown type")
+
+    def test_structural_type_list_matches_the_runner(self):
+        self.set_case(artifact_assertions={
+            "structural": [{"type": "hcl-attribute-check"}, {"type": "json-schema"}]})
+        out = self.assert_warns("structural[1] has unknown type 'json-schema'")
+        self.assertNotIn("structural[0]", out)
+
+    def test_process_assertions_not_a_list_warns(self):
+        for value in self.NOT_LISTS + self.FALSY_NOT_LISTS:
+            with self.subTest(value=value):
+                self.set_case(process_assertions=value)
+                self.assert_warns("process_assertions must be a list")
+
+    def test_process_assertions_non_object_entry_warns(self):
+        self.set_case(process_assertions=[self.OK_PROCESS, "x", 5, None])
+        out = self.assert_warns("process_assertions[1] must be an object",
+                                "process_assertions[2] must be an object",
+                                "process_assertions[3] must be an object")
+        self.assertNotIn("process_assertions[0]", out)
+
+    def test_process_assertions_list_passes(self):
+        self.set_case(process_assertions=[])
+        res = self.run_check()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
     def test_unattributed_negative_is_reported_one_indexed(self):
         """The sibling map numbers negatives 1-indexed; the warning must too."""
         readme = self.evals / "README.md"
