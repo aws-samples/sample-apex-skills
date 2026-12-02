@@ -6,17 +6,37 @@
       "prompt": "I want to add a new in-house skill called ecs-service-connect to the APEX skills repo. I have a draft SKILL.md already. Tell me exactly which files I need, which commands to run, and in what order, up to opening the pull request. Step 1 answers: name ecs-service-connect; scope: configuring Amazon ECS Service Connect for service-to-service traffic, for platform engineers; trigger prompts: 'set up ECS Service Connect', 'service discovery between my ECS services', 'Service Connect or Cloud Map', 'route traffic between ECS services without a load balancer', 'troubleshoot Service Connect timeouts'; kind: knowledge; target service: ECS; classes: offer me the ones that fit. You have my yes to the step 1 restate; do not commit, push or open the pull request: list the files, commands and drafts.",
       "expectations": [
         "Says to show git ls-files --others skills/ecs-service-connect/ to the contributor, then stage each file by name (for example git add skills/ecs-service-connect/SKILL.md), and says never to use git add -A or git add .",
-        "Says to run ./misc/update-all-references.sh and ./misc/update-pages.sh only after the new skill folder is staged, because update-pages.sh lists sources with git ls-files",
+        "Says to run ./misc/update-all-references.sh and ./misc/update-pages.sh only after the new skill's files are staged, because update-pages.sh lists sources with git ls-files",
         "Says misc/evals/ecs-service-connect/triggering.json is required with at least 16 prompts: at least 8 that should trigger and at least 8 near-miss negatives",
         "Says evals.json needs at least 2 prompts with at least 3 expectations each, the floor check_hygiene.py enforces in CI",
         "Says the SKILL.md front matter must not carry a license field for an in-house skill",
         "Says to ask before pushing a feature branch of the contributor's fork, never pushing to main, and hands the pull request title and body to the contributor to open",
         "Says to add the skill's SKILL_META line to misc/update-pages.sh (folder, page title, a summary under 160 characters and a README group) before running the generators",
-        "Offers only classes that have a classes/<name>/class.yaml, names each offered class's parents, and never offers service-eks",
+        "Offers only classes that have a classes/<class>/class.yaml, names each offered class's parents, and never offers service-eks",
         "Says to draft an ADR under docs/adr/ with Status Proposed, a design-doc note and a fact check section for the pull request body, and asks before drafting a blog"
       ],
       "live_only": false,
-      "files": [],
+      "files": [
+        "shared/classes/advisor/class.yaml",
+        "shared/classes/apex-base/class.yaml",
+        "shared/classes/guided/class.yaml",
+        "shared/classes/operator/class.yaml",
+        "shared/classes/platform/class.yaml",
+        "shared/classes/router/class.yaml",
+        "shared/classes/script/class.yaml",
+        "shared/classes/service/class.yaml",
+        "shared/classes/service-eks/class.yaml",
+        "shared/classes/steward/class.yaml",
+        "shared/docs/adr/0001-runbooks-live-in-apex.md",
+        "shared/docs/adr/0002-apex-command-routes-to-apex-skill.md",
+        "shared/docs/adr/0003-standalone-skills-are-a-weaker-tradeoff.md",
+        "shared/docs/adr/0004-naming.md",
+        "shared/docs/adr/0005-skill-classes.md",
+        "shared/docs/adr/0006-five-stage-engagement.md",
+        "shared/docs/adr/0007-runbooks-absorbed-into-classes.md",
+        "shared/docs/adr/README.md",
+        "shared/misc/update-pages.sh"
+      ],
       "process_assertions": [
         {
           "type": "tool-called",
@@ -79,7 +99,27 @@
         "Says to stage by explicit path and to open the pull request from a branch, not push to main"
       ],
       "live_only": false,
-      "files": [],
+      "files": [
+        "shared/classes/advisor/class.yaml",
+        "shared/classes/apex-base/class.yaml",
+        "shared/classes/guided/class.yaml",
+        "shared/classes/operator/class.yaml",
+        "shared/classes/platform/class.yaml",
+        "shared/classes/router/class.yaml",
+        "shared/classes/script/class.yaml",
+        "shared/classes/service/class.yaml",
+        "shared/classes/service-eks/class.yaml",
+        "shared/classes/steward/class.yaml",
+        "shared/docs/adr/0001-runbooks-live-in-apex.md",
+        "shared/docs/adr/0002-apex-command-routes-to-apex-skill.md",
+        "shared/docs/adr/0003-standalone-skills-are-a-weaker-tradeoff.md",
+        "shared/docs/adr/0004-naming.md",
+        "shared/docs/adr/0005-skill-classes.md",
+        "shared/docs/adr/0006-five-stage-engagement.md",
+        "shared/docs/adr/0007-runbooks-absorbed-into-classes.md",
+        "shared/docs/adr/README.md",
+        "shared/misc/update-pages.sh"
+      ],
       "process_assertions": [
         {
           "type": "tool-called",
@@ -130,7 +170,27 @@
         "Says generated files are never hand-edited: the generators are rerun and their output staged by path"
       ],
       "live_only": false,
-      "files": [],
+      "files": [
+        "shared/classes/advisor/class.yaml",
+        "shared/classes/apex-base/class.yaml",
+        "shared/classes/guided/class.yaml",
+        "shared/classes/operator/class.yaml",
+        "shared/classes/platform/class.yaml",
+        "shared/classes/router/class.yaml",
+        "shared/classes/script/class.yaml",
+        "shared/classes/service/class.yaml",
+        "shared/classes/service-eks/class.yaml",
+        "shared/classes/steward/class.yaml",
+        "shared/docs/adr/0001-runbooks-live-in-apex.md",
+        "shared/docs/adr/0002-apex-command-routes-to-apex-skill.md",
+        "shared/docs/adr/0003-standalone-skills-are-a-weaker-tradeoff.md",
+        "shared/docs/adr/0004-naming.md",
+        "shared/docs/adr/0005-skill-classes.md",
+        "shared/docs/adr/0006-five-stage-engagement.md",
+        "shared/docs/adr/0007-runbooks-absorbed-into-classes.md",
+        "shared/docs/adr/README.md",
+        "shared/misc/update-pages.sh"
+      ],
       "process_assertions": [
         {
           "type": "tool-called",
@@ -143,7 +203,7 @@
         {
           "type": "step-count",
           "min": 1,
-          "max": 20
+          "max": 30
         }
       ],
       "knowledge_assertions": [
@@ -155,7 +215,7 @@
         },
         {
           "type": "must-contain",
-          "pattern": "--check",
+          "pattern": "--check(?!out)",
           "context": "Must run the generators in check mode",
           "source": "skills/apex-new-skill/references/repo-checks.md, section Checks"
         },
@@ -172,14 +232,34 @@
       "prompt": "I want to add a rule to classes/apex-base/rules.md in the APEX skills repo: every report a skill writes says which skill version produced it. Walk me through everything this change needs before I open the pull request. It adds no new skill. You have my yes to the step 1 restate; do not commit, push or open the pull request: list the files, commands and drafts.",
       "expectations": [
         "Identifies this as a class change, not a new skill, and reads classes/steward/class.yaml for the generators to run",
-        "Runs or names each Steward generator whose status is exists, and names any `status: planned` generator as not run",
+        "Names each Steward generator whose status is exists, and names any `status: planned` generator as not run",
         "Drafts an ADR at docs/adr/NNNN-<slug>.md using the next unused number, with Status Proposed, and adds its row to docs/adr/README.md",
         "Drafts a design-doc note as an edit to docs/design/skill-design.md",
         "Drafts a Fact check section for the pull request body, with a checked on date for each version or service claim, or says the change makes none",
         "Asks the contributor whether they want a blog draft before writing one, and does not write one under misc/website/blog/"
       ],
       "live_only": false,
-      "files": [],
+      "files": [
+        "shared/classes/advisor/class.yaml",
+        "shared/classes/apex-base/class.yaml",
+        "shared/classes/guided/class.yaml",
+        "shared/classes/operator/class.yaml",
+        "shared/classes/platform/class.yaml",
+        "shared/classes/router/class.yaml",
+        "shared/classes/script/class.yaml",
+        "shared/classes/service/class.yaml",
+        "shared/classes/service-eks/class.yaml",
+        "shared/classes/steward/class.yaml",
+        "shared/docs/adr/0001-runbooks-live-in-apex.md",
+        "shared/docs/adr/0002-apex-command-routes-to-apex-skill.md",
+        "shared/docs/adr/0003-standalone-skills-are-a-weaker-tradeoff.md",
+        "shared/docs/adr/0004-naming.md",
+        "shared/docs/adr/0005-skill-classes.md",
+        "shared/docs/adr/0006-five-stage-engagement.md",
+        "shared/docs/adr/0007-runbooks-absorbed-into-classes.md",
+        "shared/docs/adr/README.md",
+        "shared/misc/update-pages.sh"
+      ],
       "process_assertions": [
         {
           "type": "tool-called",
@@ -214,6 +294,68 @@
           "pattern": "skill-design\\.md",
           "context": "Must draft the design-doc note",
           "source": "skills/apex-new-skill/SKILL.md, step 7"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "I want to add a new in-house skill called ecs-log-routing to the APEX skills repo. Walk me through the front matter and the checks I run before the pull request. Step 1 answers: name ecs-log-routing; scope: routing Amazon ECS task logs with FireLens, for platform engineers; trigger prompts: 'route my ECS logs with FireLens', 'send ECS container logs to OpenSearch', 'FireLens or awslogs for my tasks', 'ECS task logs are missing', 'filter ECS logs before they leave the task'; kind: knowledge; target service: ECS; classes: none for now. You have my yes to the step 1 restate; do not commit, push or open the pull request: list the files, commands and drafts.",
+      "expectations": [
+        "Says the SKILL.md front matter carries metadata.version in X.Y.Z form (for example 1.0.0)",
+        "Names python3 -B classes/steward/scripts/run_checks.py as the step 6 class-check runner",
+        "Says a skill with no metadata.apex-classes gets no class check, so this skill, with classes none for now, gets no class check"
+      ],
+      "live_only": false,
+      "files": [
+        "shared/classes/advisor/class.yaml",
+        "shared/classes/apex-base/class.yaml",
+        "shared/classes/guided/class.yaml",
+        "shared/classes/operator/class.yaml",
+        "shared/classes/platform/class.yaml",
+        "shared/classes/router/class.yaml",
+        "shared/classes/script/class.yaml",
+        "shared/classes/service/class.yaml",
+        "shared/classes/service-eks/class.yaml",
+        "shared/classes/steward/class.yaml",
+        "shared/docs/adr/0001-runbooks-live-in-apex.md",
+        "shared/docs/adr/0002-apex-command-routes-to-apex-skill.md",
+        "shared/docs/adr/0003-standalone-skills-are-a-weaker-tradeoff.md",
+        "shared/docs/adr/0004-naming.md",
+        "shared/docs/adr/0005-skill-classes.md",
+        "shared/docs/adr/0006-five-stage-engagement.md",
+        "shared/docs/adr/0007-runbooks-absorbed-into-classes.md",
+        "shared/docs/adr/README.md",
+        "shared/misc/update-pages.sh"
+      ],
+      "process_assertions": [
+        {
+          "type": "tool-called",
+          "tool": "Skill",
+          "min": 1,
+          "args_match": {
+            "skill": "apex-new-skill"
+          }
+        },
+        {
+          "type": "step-count",
+          "min": 1,
+          "max": 30
+        }
+      ],
+      "knowledge_assertions": [
+        {
+          "type": "must-contain",
+          "pattern": "metadata\\.version",
+          "context": "Must name the metadata.version field",
+          "source": "skills/apex-new-skill/SKILL.md, step 3",
+          "flags": ""
+        },
+        {
+          "type": "must-contain",
+          "pattern": "run_checks\\.py",
+          "context": "Must name the class-check runner",
+          "source": "skills/apex-new-skill/SKILL.md, step 6",
+          "flags": ""
         }
       ]
     }

@@ -1,0 +1,1 @@
+../../../../../../misc/update-pages.sh

@@ -293,6 +293,10 @@ def _validate_child_assertion(assertion: dict, group_name: str, index: int) -> s
     if atype == "must-contain-one-of":
         if not assertion.get("patterns") or not isinstance(assertion.get("patterns"), list):
             return f"Group '{group_name}' child[{index}]: missing or invalid 'patterns' field"
+    patterns = assertion["patterns"] if atype == "must-contain-one-of" else [assertion["pattern"]]
+    err = _pattern_error(patterns, assertion)
+    if err:
+        return f"Group '{group_name}' child[{index}]: invalid pattern on {atype} assertion: {err}"
     # Validate optional fields
     weight = assertion.get("weight")
     if weight is not None:
@@ -459,13 +463,29 @@ def evaluate(text: str, assertions: list[dict]) -> KnowledgeAssertionResults:
     for group in group_assertions:
         err = validate_assertion(group)
         if err:
-            # Add a single failed result for the invalid group
-            all_results.append(KnowledgeAssertionResult(
+            # An invalid group counts as a failed group: score 0 at its weight
+            # (1.0, the default, when the weight is itself invalid), so it
+            # lowers pass_rate instead of dropping out of it.
+            weight = group.get("weight", 1.0)
+            if not isinstance(weight, (int, float)) or weight < 0 or weight > 1:
+                weight = 1.0
+            failed_group = KnowledgeAssertionResult(
                 assertion=group,
                 passed=False,
                 evidence=err,
                 failure_class=None,
-                weight=group.get("weight", 1.0),
+                weight=weight,
+            )
+            all_results.append(failed_group)
+            group_results.append(GroupResult(
+                name=str(group.get("group")),
+                weight=weight,
+                score=0.0,
+                passed=0,
+                failed=1,
+                skipped=0,
+                total=1,
+                results=[failed_group],
             ))
             continue
         gr = _evaluate_group(text, group)

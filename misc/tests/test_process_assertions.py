@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Malformed process and artifact assertion entries: evaluate(),
+run_structural_assertions(), run_validators() and validate_run() score them
+as failed entries instead of stopping the run, and the regression report
+and the artifact CLI list a failed entry of any shape."""
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+# Make misc/evals/scripts importable regardless of CWD.
+MISC_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_ROOT = Path(MISC_DIR).parent
+sys.path.insert(0, os.path.join(MISC_DIR, "evals", "scripts"))
+
+import artifact_validation as av  # noqa: E402
+import process_assertions as pa  # noqa: E402
+import regression  # noqa: E402
+import run_artifact_validation as rav  # noqa: E402
+from parse_trajectory import parse_events  # noqa: E402
+
+TRAJ = parse_events([])
+OK_PROCESS = {"type": "step-count", "max": 99}
+OK_ARTIFACT = {"type": "file-count", "glob": "*.tf", "max": 99}
+NON_OBJECTS = ("a string", 5, None, [OK_PROCESS], True)
+
+
+def _tmpdir(test: unittest.TestCase) -> Path:
+    tmp = Path(tempfile.mkdtemp(prefix="evals-pa-"))
+    test.addCleanup(shutil.rmtree, tmp, True)
+    return tmp
+
+
+class ProcessEntries(unittest.TestCase):
+    """A malformed process assertion entry is one failed entry."""
+
+    def test_non_object_entry_is_one_failed_entry(self):
+        for bad in NON_OBJECTS:
+            with self.subTest(bad=bad):
+                res = pa.evaluate(TRAJ, [OK_PROCESS, bad])
+                self.assertEqual((res.passed, res.failed, res.total), (1, 1, 2))
+                self.assertEqual(res.results[-1].evidence,
+                                 f"Assertion must be an object, got {type(bad).__name__}")
+                self.assertIsNone(res.results[-1].failure_class)
+                json.dumps(res.to_dict())
+
+    def test_assertions_not_a_list_is_one_failed_entry(self):
+        for bad in (5, "abc", OK_PROCESS):
+            with self.subTest(bad=bad):
+                res = pa.evaluate(TRAJ, bad)
+                self.assertEqual((res.passed, res.failed, res.total), (0, 1, 1))
+                self.assertEqual(res.results[0].evidence,
+                                 f"process_assertions must be a list, got {type(bad).__name__}")
+
+    def test_entry_its_check_cannot_read_is_one_failed_entry(self):
+        for bad, error in (({"type": "tool-called"}, "KeyError"),
+                           ({"type": "tool-sequence", "sequence": 5}, "TypeError"),
+                           ({"type": "step-count", "max": "x"}, "TypeError")):
+            with self.subTest(bad=bad):
+                res = pa.evaluate(TRAJ, [OK_PROCESS, bad])
+                self.assertEqual((res.passed, res.total), (1, 2))
+                self.assertTrue(res.results[-1].evidence.startswith(f"assertion raised {error}: "))
+                self.assertEqual(res.failure_classes, {"error": 1})
+
+    def test_type_that_is_not_a_string_is_unknown(self):
+        res = pa.evaluate(TRAJ, [{"type": ["x"]}])
+        self.assertEqual(res.results[0].evidence, "Unknown assertion type: '['x']'")
+
+
+class ArtifactEntries(unittest.TestCase):
+    """A malformed structural or validator entry is one failed result."""
+
+    def test_non_object_structural_entry_is_one_failed_entry(self):
+        root = _tmpdir(self)
+        for bad in NON_OBJECTS:
+            with self.subTest(bad=bad):
+                res = av.run_structural_assertions(root, [OK_ARTIFACT, bad])
+                self.assertEqual([r.status for r in res], ["passed", "failed"])
+                self.assertEqual(res[-1].evidence,
+                                 f"Assertion must be an object, got {type(bad).__name__}")
+
+    def test_structural_not_a_list_is_one_failed_entry(self):
+        root = _tmpdir(self)
+        for bad in (5, "abc", OK_ARTIFACT):
+            with self.subTest(bad=bad):
+                res = av.run_structural_assertions(root, bad)
+                self.assertEqual([(r.status, r.evidence) for r in res],
+                                 [("failed", f"structural must be a list, got {type(bad).__name__}")])
+
+    def test_structural_entry_its_check_cannot_read_is_one_failed_entry(self):
+        root = _tmpdir(self)
+        for bad, error in (({"type": "file-exists"}, "KeyError"),
+                           ({"type": "file-count", "glob": "*", "min": "x"}, "TypeError"),
+                           ({"type": ["x"]}, None)):
+            with self.subTest(bad=bad):
+                res = av.run_structural_assertions(root, [bad])[0]
+                self.assertEqual(res.status, "failed")
+                if error:
+                    self.assertTrue(res.evidence.startswith(f"assertion raised {error}: "))
+                    self.assertEqual(res.failure_class, "error")
+                else:
+                    self.assertEqual(res.evidence, "Unknown structural assertion type: '['x']'")
+
+    def test_malformed_validator_entry_is_one_failed_result(self):
+        root = _tmpdir(self)
+        for bad, detail in ((5, "Validator must be an object, got int"),
+                            ("terraform-fmt", "Validator must be an object, got str"),
+                            (None, "Validator must be an object, got NoneType"),
+                            ({"type": ["x"]}, "Unknown validator type: '['x']'"),
+                            ({"type": "script"}, "validator raised KeyError: 'path'")):
+            with self.subTest(bad=bad):
+                res = av.run_validators(root, [bad], REPO_ROOT)
+                self.assertEqual([(r.status, r.detail) for r in res], [("failed", detail)])
+        self.assertEqual([(r.status, r.detail) for r in av.run_validators(root, 5, REPO_ROOT)],
+                         [("failed", "validators must be a list, got int")])
+
+    def test_unreadable_config_is_one_failed_result(self):
+        root = _tmpdir(self)
+        for config, evidence in ((5, "artifact_assertions must be an object, got int"),
+                                 ([OK_ARTIFACT], "artifact_assertions must be an object, got list"),
+                                 ({"root_glob": 5}, "root_glob 5 cannot be read: "),
+                                 ({"root_glob": "/abs/*"}, "root_glob '/abs/*' cannot be read: ")):
+            with self.subTest(config=config):
+                res = av.validate_run(root, config, REPO_ROOT)
+                self.assertEqual([r.status for r in res.structural_results], ["failed"])
+                self.assertTrue(res.structural_results[0].evidence.startswith(evidence))
+                self.assertEqual(res.artifact_root, ".")
+                json.dumps(res.to_dict())
+
+    def test_null_structural_or_validators_is_empty(self):
+        res = av.validate_run(_tmpdir(self), {"structural": None, "validators": None}, REPO_ROOT)
+        self.assertEqual((res.structural_results, res.validator_results), ([], []))
+
+    def test_artifact_cli_prints_failed_entry_of_any_shape(self):
+        tmp = _tmpdir(self)
+        (tmp / "eval-1" / "with_skill" / "run-1" / "outputs").mkdir(parents=True)
+        (tmp / "eval-1" / "eval_metadata.json").write_text(json.dumps({"eval_id": 1}))
+        target = {"own_eval_dir": tmp, "classes": [], "workspace": tmp}
+        cases = [{"id": 1, "artifact_assertions": {"structural": ["a string"], "validators": [5]}}]
+        argv = ["run_artifact_validation.py", "--skill", "x", "--workspace", str(tmp)]
+        err = io.StringIO()
+        with mock.patch.object(rav, "resolve_target", return_value=target), \
+                mock.patch.object(rav, "target_cases", return_value=cases), \
+                mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(err):
+            rc = rav.main()
+        self.assertEqual(rc, 1)
+        for line in ("FAIL: str: Assertion must be an object, got str",
+                     "FAIL: int: Validator must be an object, got int", "TOTAL: 0/2"):
+            self.assertIn(line, err.getvalue())
+
+
+class RegressionListsMalformedEntries(unittest.TestCase):
+    """The regression report's failed-assertion lists read an entry of any shape."""
+
+    def test_failed_entry_of_any_shape_is_listed(self):
+        tmp = _tmpdir(self)
+        run = tmp / "eval-1" / "with_skill" / "run-1"
+        run.mkdir(parents=True)
+        process = pa.evaluate(TRAJ, ["a string", 5])
+        (run / "process-assertions.json").write_text(json.dumps(process.to_dict()))
+        artifact = av.validate_run(run, {"structural": ["a string", 5], "validators": [5]}, REPO_ROOT)
+        (run / "artifact-validation.json").write_text(json.dumps(artifact.to_dict()))
+        failed = regression.gather_failed_assertions(tmp, "process_assertions", "eval-1")
+        self.assertEqual([(f["type"], f["description"]) for f in failed],
+                         [("unknown", "?"), ("unknown", "?")])
+        failed = regression.gather_failed_assertions(tmp, "artifact_validation", "eval-1")
+        self.assertEqual([(f["type"], f["detail"]) for f in failed],
+                         [("unknown", "?"), ("unknown", "?"),
+                          ("5", "Validator must be an object, got int")])
+
+    def test_value_that_is_one_object_is_listed_as_unknown(self):
+        tmp = _tmpdir(self)
+        run = tmp / "eval-1" / "with_skill" / "run-1"
+        run.mkdir(parents=True)
+        process = pa.evaluate(TRAJ, {"type": "tool-called", "tool": "Bash", "description": "calls bash"})
+        (run / "process-assertions.json").write_text(json.dumps(process.to_dict()))
+        artifact = av.validate_run(run, {"structural": {"type": "file-exists", "path": "main.tf"}}, REPO_ROOT)
+        (run / "artifact-validation.json").write_text(json.dumps(artifact.to_dict()))
+        failed = regression.gather_failed_assertions(tmp, "process_assertions", "eval-1")
+        self.assertEqual([(f["type"], f["description"]) for f in failed], [("unknown", "?")])
+        failed = regression.gather_failed_assertions(tmp, "artifact_validation", "eval-1")
+        self.assertEqual([(f["type"], f["detail"]) for f in failed], [("unknown", "?")])
+
+
+if __name__ == "__main__":
+    unittest.main()
