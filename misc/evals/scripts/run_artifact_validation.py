@@ -130,10 +130,12 @@ def main() -> int:
 
         for r in results.structural_results:
             if r.status == "failed":
-                print(f"[artifact]   FAIL: {r.assertion.get('type')}: {r.evidence}", file=sys.stderr)
+                atype = r.assertion.get("type") if isinstance(r.assertion, dict) else type(r.assertion).__name__
+                print(f"[artifact]   FAIL: {atype}: {r.evidence}", file=sys.stderr)
         for r in results.validator_results:
             if r.status == "failed":
-                print(f"[artifact]   FAIL: {r.validator.get('type')}: {r.detail[:120]}", file=sys.stderr)
+                vtype = r.validator.get("type") if isinstance(r.validator, dict) else type(r.validator).__name__
+                print(f"[artifact]   FAIL: {vtype}: {r.detail[:120]}", file=sys.stderr)
 
     if runs_validated == 0:
         print(f"[artifact] {args.skill}: no matching eval runs found for configured assertions", file=sys.stderr)
