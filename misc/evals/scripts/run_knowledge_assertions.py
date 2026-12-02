@@ -60,6 +60,7 @@ def extract_output_files_text(outputs_dir: Path) -> str:
     """
     if not outputs_dir.is_dir():
         return ""
+    skip = staged_paths(outputs_dir)
 
     texts: list[str] = []
     for filepath in sorted(outputs_dir.rglob("*")):
@@ -70,13 +71,41 @@ def extract_output_files_text(outputs_dir: Path) -> str:
         # Allow extensionless files (like .gitignore) if name starts with dot
         if suffix and suffix not in _TEXT_EXTENSIONS:
             continue
+        rel = filepath.relative_to(outputs_dir).as_posix()
+        if rel in skip:
+            continue
         try:
             content = filepath.read_text(encoding="utf-8", errors="ignore").strip()
+            if rel == "metrics.json" and skip:
+                content = drop_staged_paths(content, skip)
             if content:
                 texts.append(content)
         except (OSError, PermissionError):
             continue
     return "\n\n".join(texts)
+
+
+def staged_paths(outputs_dir: Path) -> set[str]:
+    """The fixture paths the task runner staged for this run, from
+    staged-files.json beside outputs/. A staged file still in outputs/ is one
+    the subject changed; its text, fixture or not, is left out. A run with no
+    list has no staged paths."""
+    try:
+        return set(json.loads((outputs_dir.parent / "staged-files.json").read_text()))
+    except FileNotFoundError:
+        return set()
+
+
+def drop_staged_paths(metrics_text: str, skip: set[str]) -> str:
+    """The runner's metrics.json without the files_created entries that name a
+    staged path, so its list of edits does not restate a fixture's path."""
+    try:
+        m = json.loads(metrics_text)
+        m["files_created"] = [p for p in m["files_created"]
+                              if not any(p == s or p.endswith("/" + s) for s in skip)]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return metrics_text
+    return json.dumps(m, indent=2)
 
 
 def find_run_dirs(skill: str, workspace: Path | None = None) -> list[Path]:

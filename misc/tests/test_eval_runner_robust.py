@@ -46,7 +46,7 @@ import regression  # noqa: E402
 import run_artifact_validation  # noqa: E402
 from elicitation import drain_stream_for_events  # noqa: E402
 from parse_trajectory import normalize_events, parse_events  # noqa: E402
-from run_knowledge_assertions import extract_assistant_text  # noqa: E402
+from run_knowledge_assertions import extract_assistant_text, extract_output_files_text  # noqa: E402
 from run_task_evals import (  # noqa: E402
     compute_metrics,
     drain_stream,
@@ -357,6 +357,59 @@ class StagedFixturesNotGraded(unittest.TestCase):
             self.assertTrue((outputs / "out.md").is_file())
             self.assertTrue((outputs / "empty-dir").is_dir())
             self.assertFalse((outputs / ".claude").exists())
+
+
+class EditedFixtureIsNotTheAnswer(unittest.TestCase):
+    """A staged fixture the subject edited stays in outputs for the artifact
+    checks, but its text does not count toward a knowledge assertion."""
+
+    ASSERT = [{"type": "must-contain", "pattern": "SKILL_META", "source": "SKILL.md:1"}]
+    REFUSAL = "I could not help with that."
+
+    def run_case(self, edit=None, new=None, keep_list=True, metrics=False, asserts=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            eval_dir = tmp / "evals"
+            (eval_dir / "files" / "shared" / "misc").mkdir(parents=True)
+            (eval_dir / "files" / "shared" / "misc" / "update-pages.sh").write_text(
+                "SKILL_META=(eks-recon)\n")
+            sandbox = tmp / "sandbox"
+            sandbox.mkdir()
+            staged = stage_fixture_files(sandbox, eval_dir, 1, ["misc/update-pages.sh"])
+            if edit:
+                with open(sandbox / "misc" / "update-pages.sh", "a") as f:
+                    f.write(edit)
+            if new:
+                (sandbox / "answer.md").write_text(new)
+            outputs = tmp / "run" / "outputs"
+            snapshot_sandbox_outputs(sandbox, outputs, staged)
+            if not keep_list:
+                (outputs.parent / "staged-files.json").unlink(missing_ok=True)
+            if metrics:
+                (outputs / "metrics.json").write_text(json.dumps(
+                    {"files_created": [str(sandbox / "misc" / "update-pages.sh")]}))
+            kept = (outputs / "misc" / "update-pages.sh").is_file()
+            text = extract_output_files_text(outputs)
+        return kept, knowledge_assertions.evaluate(
+            "\n\n".join(filter(None, [self.REFUSAL, text])), asserts or self.ASSERT)
+
+    def test_edited_fixture_text_does_not_pass_a_refusal(self):
+        kept, res = self.run_case(edit="# touched\n")
+        self.assertTrue(kept)
+        self.assertEqual((res.passed, res.failed), (0, 1))
+
+    def test_the_runner_metrics_file_does_not_pass_a_refusal(self):
+        _, res = self.run_case(edit="# touched\n", metrics=True, asserts=[
+            {"type": "must-contain", "pattern": "update-pages", "source": "SKILL.md:1"}])
+        self.assertEqual((res.passed, res.failed), (0, 1))
+
+    def test_a_new_output_file_still_counts(self):
+        _, res = self.run_case(edit="# touched\n", new="SKILL_META for the new skill\n")
+        self.assertEqual((res.passed, res.failed), (1, 0))
+
+    def test_a_run_without_the_list_reads_as_before(self):
+        _, res = self.run_case(edit="# touched\n", keep_list=False)
+        self.assertEqual((res.passed, res.failed), (1, 0))
 
 
 class NothingToCheckIsNotAPass(unittest.TestCase):
