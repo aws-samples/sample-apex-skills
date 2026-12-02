@@ -127,8 +127,7 @@ def main() -> int:
             if pid is None:
                 continue
             if isinstance(pid, (list, dict)):
-                kind = "a list" if isinstance(pid, list) else "an object"
-                warnings.append(f"evals.json prompt index {idx}: id must not be {kind}")
+                warnings.append(f"evals.json prompt index {idx}: id must not be a list or an object")
                 continue
             if pid in seen_ids:
                 warnings.append(

@@ -186,7 +186,7 @@ class CheckHygienePlaceholders(unittest.TestCase):
                 self.edit_case(0, id=value)
                 self.edit_case(1, files=5)
                 self.assert_case_warns(
-                    f"evals.json prompt index 0: id must not be {kind}",
+                    "evals.json prompt index 0: id must not be a list or an object",
                     "evals.json prompt id=2: files must be a list")
 
     def test_files_not_a_list_warns(self):
