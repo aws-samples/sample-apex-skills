@@ -254,6 +254,25 @@ class MalformedEntriesFail(unittest.TestCase):
                     root, {"type": atype, "file": "main.tf", "pattern": "secret", "flags": "I"},
                     "'flags' must be \"i\", got 'I'")
 
+    def test_contains_misspelled_flags_key(self):
+        root = _tmpdir(self)
+        (root / "main.tf").write_text("Secret: abc\n")
+        for atype in ("contains", "not-contains"):
+            with self.subTest(atype=atype):
+                self.assert_structural_fails(
+                    root, {"type": atype, "file": "main.tf", "pattern": "secret", "flag": "i"},
+                    "assertion raised ValueError: unknown key(s) ['flag']")
+
+    def test_contains_keys_it_reads_pass(self):
+        root = _tmpdir(self)
+        (root / "main.tf").write_text("Secret: abc\n")
+        res = av.run_structural_assertions(root, [
+            {"type": "contains", "file": "main.tf", "pattern": "secret", "flags": "i",
+             "description": "found with the flag"},
+            {"type": "not-contains", "file": "main.tf", "pattern": "token", "flags": "i",
+             "description": "absent with the flag"}])
+        self.assertEqual([r.status for r in res], ["passed", "passed"])
+
     def test_hcl_resource_type_is_literal(self):
         root = _tmpdir(self)
         (root / "main.tf").write_text('resource "aws_s3_bucket" "logs" {\n}\n')
