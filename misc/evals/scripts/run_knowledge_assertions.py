@@ -54,7 +54,8 @@ def extract_assistant_text(events_path: Path) -> str:
 
 
 def extract_output_files_text(outputs_dir: Path) -> str:
-    """Read all text files from the outputs/ directory and return concatenated content.
+    """Read the text files in outputs/, except staged fixtures listed in
+    staged-files.json, and return concatenated content.
 
     Skips binary files and handles encoding errors gracefully.
     """
@@ -89,7 +90,8 @@ def staged_paths(outputs_dir: Path) -> set[str]:
     """The fixture paths the task runner staged for this run, from
     staged-files.json beside outputs/. A staged file still in outputs/ is one
     the subject changed; its text, fixture or not, is left out. A run with no
-    list has no staged paths."""
+    list has no staged paths. A list that cannot be read as JSON raises;
+    there is no empty-set fallback, which would let fixture text back in."""
     try:
         return set(json.loads((outputs_dir.parent / "staged-files.json").read_text()))
     except FileNotFoundError:

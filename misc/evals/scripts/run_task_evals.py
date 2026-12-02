@@ -29,7 +29,8 @@ reader):
      (`~/.apex-eval`)". The
      --aws-session-policy, --aws-region and --aws-duration flags are removed.
   2. Run `claude -p <prompt>` streaming stream-json. Write
-       transcript.md, events.jsonl, outputs/, timing.json, metrics.json
+       transcript.md, events.jsonl, outputs/, staged-files.json, timing.json,
+       metrics.json
      under:
        <skill>/workspace/runs/<UTC>/eval-<id>/<config>/run-<k>/
   3. Invoke a grader `claude -p` with grader.md as the role spec, the
