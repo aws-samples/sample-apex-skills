@@ -219,11 +219,12 @@ class ToolArgsSchemaCheck(unittest.TestCase):
 
 
 class KnowledgePatternCheck(unittest.TestCase):
-    """validate_assertion compiles a flat assertion's pattern or patterns with
-    its flags, so a bad one fails that assertion instead of raising in
-    evaluate. Compiling a group child's pattern is left open, pending a
-    decision; until then a child's pattern, patterns and flags are not
-    compiled, so a bad one can still raise when evaluate reaches it."""
+    """validate_assertion compiles the pattern or patterns of a flat assertion
+    and of a group child with its flags, so a bad one fails that assertion (a
+    flat entry) or its whole group (a child) instead of raising in evaluate,
+    including a pattern evaluate would never reach (a skipped child, a later
+    one-of pattern). An invalid group counts as a failed group: score 0 at its
+    weight."""
 
     def err(self, **assertion):
         return knowledge_assertions.validate_assertion(dict(assertion, source="SKILL.md:1"))
@@ -273,11 +274,51 @@ class KnowledgePatternCheck(unittest.TestCase):
         self.assertEqual([r.passed for r in res.results], [True, False])
         self.assertIn("Invalid pattern", res.results[1].evidence)
 
-    def test_group_child_bad_regex_still_raises(self):
+    def test_group_child_bad_regex_is_rejected(self):
         group = {"group": "g", "assertions": [
             {"type": "must-contain", "pattern": "(", "source": "SKILL.md:1"}]}
-        with self.assertRaises(re.error):
-            knowledge_assertions.evaluate("abc", [group])
+        self.assertIn("invalid pattern",
+                      str(knowledge_assertions.validate_assertion(group)))
+        for child in ({"type": "must-contain-one-of", "patterns": ["a", "("]},
+                      {"type": "must-contain", "pattern": "a", "flags": 5}):
+            self.assertIn("invalid pattern", str(knowledge_assertions.validate_assertion(
+                {"group": "g", "assertions": [dict(child, source="SKILL.md:1")]})))
+        res = knowledge_assertions.evaluate("abc", [group])
+        self.assertEqual([r.passed for r in res.results], [False])
+        skipped = {"group": "g", "assertions": [
+            {"type": "must-contain", "pattern": "a", "source": "SKILL.md:1"},
+            {"type": "must-contain", "pattern": "(", "when_parent_matches": "z", "source": "SKILL.md:1"}]}
+        self.assertEqual(knowledge_assertions.evaluate("abc", [skipped]).groups[-1].failed, 1)
+
+    def test_group_child_bad_regex_is_a_failed_group(self):
+        # A passing flat assertion plus a group of weight 0.5 with a passing
+        # child and a second child: a real miss scores 0.75, a bad regex 0.5
+        # (the whole group fails), never above the real miss in pass_rate.
+        flat = {"type": "must-contain", "pattern": "hello", "source": "SKILL.md:1"}
+
+        def score(second):
+            group = {"group": "g", "weight": 0.5, "assertions": [
+                {"type": "must-contain", "pattern": "world", "source": "SKILL.md:1"},
+                dict(second, type="must-contain", source="SKILL.md:1")]}
+            return knowledge_assertions.evaluate("hello world", [flat, group]).pass_rate
+
+        self.assertAlmostEqual(score({"pattern": "absent"}), 0.75)
+        self.assertAlmostEqual(score({"pattern": "("}), 0.5)
+        for bad_weight in ("x", -1):
+            res = knowledge_assertions.evaluate("hello world", [flat, {"group": "g", "weight": bad_weight, "assertions": [
+                {"type": "must-contain", "pattern": "(", "source": "SKILL.md:1"}]}])
+            self.assertAlmostEqual(res.pass_rate, 0.0)
+            self.assertEqual(res.groups[-1].failed, 1)
+        groups = [{"group": n, "weight": w, "assertions": [dict(flat, pattern=p)]}
+                  for n, w, p in (("g", 5, "("), ("v", 0.5, "hello"))]
+        self.assertAlmostEqual(knowledge_assertions.evaluate("hello world", [flat] + groups).pass_rate, 1 / 3)
+        # In the passed, failed and total counts an invalid group is one failed
+        # entry, whatever its child count: 9 passing flat entries plus a
+        # 10-child group with one bad child give 9 of 10.
+        big = {"group": "g", "weight": 0.5, "assertions": [
+            dict(flat, pattern="world") for _ in range(9)] + [dict(flat, pattern="(")]}
+        res = knowledge_assertions.evaluate("hello world", [flat] * 9 + [big])
+        self.assertEqual((res.passed, res.failed, res.total), (9, 1, 10))
 
 
 class StagedFixturesNotGraded(unittest.TestCase):

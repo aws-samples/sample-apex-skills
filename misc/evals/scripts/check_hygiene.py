@@ -234,10 +234,9 @@ def main() -> int:
 
         # 7. knowledge_assertions schema validation (if present): the runner's
         #    own validate_assertion, so flat and group entries pass or fail
-        #    here as validate_assertion reads them. validate_assertion compiles a flat entry's
-        #    `pattern` or `patterns` with its `flags`; in a group child it compiles only
-        #    when_parent_matches, not `pattern` or `flags`, so a passing group entry can still
-        #    raise in evaluate() and stop the run. Non-object entries are
+        #    here as validate_assertion reads them. validate_assertion compiles each
+        #    `pattern` or `patterns` with its `flags`, in a flat entry and in a group
+        #    child, and a child's when_parent_matches. Non-object entries are
         #    caught first, since the runner would crash on them.
         for p in prompts:
             ka = p.get("knowledge_assertions")
