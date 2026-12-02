@@ -136,7 +136,7 @@ def detect_project_root(outputs_dir: Path, root_glob: str | None = None) -> Path
 
 def _stays_inside(pattern: str) -> str:
     """The pattern, or ValueError when it is absolute or holds a '..' segment,
-    so a check reads and runs only inside its root."""
+    so a check's pattern cannot name a path outside its root (a lexical test; links are not resolved)."""
     path = Path(pattern)
     if path.is_absolute() or ".." in path.parts:
         raise ValueError(f"{pattern!r} leaves its root")
