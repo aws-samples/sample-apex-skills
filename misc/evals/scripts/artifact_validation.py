@@ -187,7 +187,7 @@ def _eval_file_not_exists(root: Path, assertion: dict) -> ArtifactAssertionResul
 
 def _flags(assertion: dict) -> int:
     """contains and not-contains read `flags` "i" or none; any other value raises,
-    and so does a key they do not read (a misspelled `flags`, such as `flag`)."""
+    and so does a key outside the five they accept (a misspelled `flags`, such as `flag`)."""
     unknown = sorted(set(assertion) - {"type", "description", "file", "pattern", "flags"})
     if unknown:
         raise ValueError(f"unknown key(s) {unknown}")

@@ -263,7 +263,7 @@ class MalformedEntriesFail(unittest.TestCase):
                     root, {"type": atype, "file": "main.tf", "pattern": "secret", "flag": "i"},
                     "assertion raised ValueError: unknown key(s) ['flag']")
 
-    def test_contains_keys_it_reads_pass(self):
+    def test_contains_accepted_keys_pass(self):
         root = _tmpdir(self)
         (root / "main.tf").write_text("Secret: abc\n")
         res = av.run_structural_assertions(root, [
