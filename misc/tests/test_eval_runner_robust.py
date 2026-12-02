@@ -219,11 +219,12 @@ class ToolArgsSchemaCheck(unittest.TestCase):
 
 
 class KnowledgePatternCheck(unittest.TestCase):
-    """validate_assertion compiles a flat assertion's pattern or patterns with
-    its flags, so a bad one fails that assertion instead of raising in
-    evaluate. Compiling a group child's pattern is left open, pending a
-    decision; until then a child's pattern, patterns and flags are not
-    compiled, so a bad one can still raise when evaluate reaches it."""
+    """validate_assertion compiles the pattern or patterns of a flat assertion
+    and of a group child with its flags, so a bad one fails that assertion (a
+    flat entry) or its whole group (a child) instead of raising in evaluate,
+    including a pattern evaluate would never reach (a skipped child, a later
+    one-of pattern). An invalid group counts as a failed group: score 0 at its
+    weight."""
 
     def err(self, **assertion):
         return knowledge_assertions.validate_assertion(dict(assertion, source="SKILL.md:1"))
@@ -273,11 +274,51 @@ class KnowledgePatternCheck(unittest.TestCase):
         self.assertEqual([r.passed for r in res.results], [True, False])
         self.assertIn("Invalid pattern", res.results[1].evidence)
 
-    def test_group_child_bad_regex_still_raises(self):
+    def test_group_child_bad_regex_is_rejected(self):
         group = {"group": "g", "assertions": [
             {"type": "must-contain", "pattern": "(", "source": "SKILL.md:1"}]}
-        with self.assertRaises(re.error):
-            knowledge_assertions.evaluate("abc", [group])
+        self.assertIn("invalid pattern",
+                      str(knowledge_assertions.validate_assertion(group)))
+        for child in ({"type": "must-contain-one-of", "patterns": ["a", "("]},
+                      {"type": "must-contain", "pattern": "a", "flags": 5}):
+            self.assertIn("invalid pattern", str(knowledge_assertions.validate_assertion(
+                {"group": "g", "assertions": [dict(child, source="SKILL.md:1")]})))
+        res = knowledge_assertions.evaluate("abc", [group])
+        self.assertEqual([r.passed for r in res.results], [False])
+        skipped = {"group": "g", "assertions": [
+            {"type": "must-contain", "pattern": "a", "source": "SKILL.md:1"},
+            {"type": "must-contain", "pattern": "(", "when_parent_matches": "z", "source": "SKILL.md:1"}]}
+        self.assertEqual(knowledge_assertions.evaluate("abc", [skipped]).groups[-1].failed, 1)
+
+    def test_group_child_bad_regex_is_a_failed_group(self):
+        # A passing flat assertion plus a group of weight 0.5 with a passing
+        # child and a second child: a real miss scores 0.75, a bad regex 0.5
+        # (the whole group fails), never above the real miss in pass_rate.
+        flat = {"type": "must-contain", "pattern": "hello", "source": "SKILL.md:1"}
+
+        def score(second):
+            group = {"group": "g", "weight": 0.5, "assertions": [
+                {"type": "must-contain", "pattern": "world", "source": "SKILL.md:1"},
+                dict(second, type="must-contain", source="SKILL.md:1")]}
+            return knowledge_assertions.evaluate("hello world", [flat, group]).pass_rate
+
+        self.assertAlmostEqual(score({"pattern": "absent"}), 0.75)
+        self.assertAlmostEqual(score({"pattern": "("}), 0.5)
+        for bad_weight in ("x", -1):
+            res = knowledge_assertions.evaluate("hello world", [flat, {"group": "g", "weight": bad_weight, "assertions": [
+                {"type": "must-contain", "pattern": "(", "source": "SKILL.md:1"}]}])
+            self.assertAlmostEqual(res.pass_rate, 0.0)
+            self.assertEqual(res.groups[-1].failed, 1)
+        groups = [{"group": n, "weight": w, "assertions": [dict(flat, pattern=p)]}
+                  for n, w, p in (("g", 5, "("), ("v", 0.5, "hello"))]
+        self.assertAlmostEqual(knowledge_assertions.evaluate("hello world", [flat] + groups).pass_rate, 1 / 3)
+        # In the passed, failed and total counts an invalid group is one failed
+        # entry, whatever its child count: 9 passing flat entries plus a
+        # 10-child group with one bad child give 9 of 10.
+        big = {"group": "g", "weight": 0.5, "assertions": [
+            dict(flat, pattern="world") for _ in range(9)] + [dict(flat, pattern="(")]}
+        res = knowledge_assertions.evaluate("hello world", [flat] * 9 + [big])
+        self.assertEqual((res.passed, res.failed, res.total), (9, 1, 10))
 
 
 class StagedFixturesNotGraded(unittest.TestCase):
@@ -1911,6 +1952,38 @@ class PerAssertionTimeout(unittest.TestCase):
         self.assertEqual(a, b)
 
 
+class ProcessAssertionsNotAList(unittest.TestCase):
+    """A process_assertions value that is not a list is one failed entry
+    naming its type, in a run and in an invalid run: 5 no longer raises,
+    and a dict or a string is not scored as its keys or letters."""
+
+    FORMS = ((5, "int"), ({"type": "no-tool-called", "tool": "Bash"}, "dict"), ("abc", "str"),
+             (None, "NoneType"), (0, "int"), (False, "bool"), ("", "str"), ({}, "dict"))
+
+    def check(self, res, value, type_name):
+        self.assertEqual((res.passed, res.failed, res.total, res.pass_rate), (0, 1, 1, 0.0))
+        r = res.results[0]
+        self.assertEqual((r.assertion, r.passed, r.failure_class), (value, False, None))
+        self.assertEqual(r.evidence, f"process_assertions must be a list, got {type_name}")
+
+    def test_run_scores_one_failed_entry(self):
+        traj = parse_events([INIT, RESULT])
+        for value, type_name in self.FORMS:
+            with self.subTest(value=value):
+                self.check(run_task_evals.evaluate_with_timeouts(traj, value), value, type_name)
+
+    def test_invalid_run_scores_one_failed_entry(self):
+        for value, type_name in self.FORMS:
+            with self.subTest(value=value):
+                self.check(run_task_evals.invalid_run_assertions(value, "subject exited 1"),
+                           value, type_name)
+
+    def test_list_is_unchanged(self):
+        res = run_task_evals.invalid_run_assertions([{"type": "tool-called", "tool": "Bash"}], "x")
+        self.assertEqual((res.total, res.results[0].evidence), (1, "invalid run: x"))
+        self.assertEqual(run_task_evals.evaluate_with_timeouts(parse_events([INIT, RESULT]), []).total, 0)
+
+
 # ---------- harness shapes and adapters -------------------------------------
 
 CODEX_STREAM = [
@@ -2172,6 +2245,26 @@ class ClassCases(Tmp):
         with self.assertRaisesRegex(ValueError, "repeats"):
             merge(own, [{"id": 1, "_source": "a"}])
 
+    def test_expectations_must_be_a_list_of_strings_at_load(self):
+        root, _suite = self.make_class([{"id": 9001, "prompt": "p", "expectations": "abc"}])
+        own_dir = self.tmp / "own"
+        own_dir.mkdir()
+
+        def load(case, classes=()):
+            (own_dir / "evals.json").write_text(json.dumps({"evals": [dict({"id": 1, "prompt": "p"}, **case)]}))
+            with mock.patch.object(run_task_evals, "CLASSES_ROOT", root):
+                return run_task_evals.target_cases({"own_eval_dir": own_dir, "classes": list(classes)}, True)
+
+        self.assertEqual([c["id"] for c in load({"expectations": ["e"]})], [1])
+        self.assertEqual([c["id"] for c in load({})], [1])  # an artifact-only case has none
+        for value in (5, None, "abc", {"a": 1}, ["e", 2]):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "own: case id 1: expectations must be a list of strings"):
+                    load({"expectations": value})
+        with self.assertRaisesRegex(ValueError, "class:apex-base/injection: case id 9001: "
+                                                "expectations must be a list of strings"):
+            load({"expectations": ["e"]}, ["apex-base"])
+
     def test_fixtures_stage_from_the_class_folder(self):
         _root, suite = self.make_class([])
         sandbox = self.tmp / "sb"
@@ -2410,6 +2503,17 @@ class RunSkill(Tmp):
                                wraps=run_task_evals.evaluate_with_timeouts) as ewt:
             self.run_it("eks-recon", runs=1)
         self.assertEqual(ewt.call_count, 2)
+
+    def test_process_assertions_not_a_list_does_not_stop_the_run(self):
+        self.write_own("eks-recon", [{"id": 1, "prompt": "p", "expectations": ["e"],
+                                      "process_assertions": 5}])
+        self.subject_fails.add((1, "without_skill", "run-1"))
+        out = self.run_it("eks-recon", runs=1)
+        self.assertFalse(out["history_entry"]["cases"][0]["pass"])
+        for arm in ("with_skill", "without_skill"):
+            pa = json.loads(next(self.evals.rglob(f"{arm}/run-1/process-assertions.json")).read_text())
+            self.assertEqual((pa["passed"], pa["total"]), (0, 1))
+            self.assertEqual(pa["results"][0]["evidence"], "process_assertions must be a list, got int")
 
     def test_class_target_runs_shared_cases_in_its_own_workspace(self):
         suite = self.tmp / "classes" / "apex-base" / "evals" / "read-only"

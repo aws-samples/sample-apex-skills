@@ -112,6 +112,13 @@ def hygiene_check(skill: str) -> Hygiene:
         warnings.append(f"triggering.json is not valid JSON: {e}")
         triggering = []
 
+    if not isinstance(triggering, list):
+        warnings.append("triggering.json must be a list")
+        triggering = []
+    for i, e in enumerate(triggering):
+        if not isinstance(e, dict):
+            warnings.append(f"triggering.json[{i}] must be an object")
+    triggering = [e for e in triggering if isinstance(e, dict)]
     pos = sum(1 for e in triggering if e.get("should_trigger") is True)
     neg = sum(1 for e in triggering if e.get("should_trigger") is False)
     if pos < 8:
@@ -129,12 +136,25 @@ def hygiene_check(skill: str) -> Hygiene:
         warnings.append(f"evals.json is not valid JSON: {e}")
         evals = {"evals": []}
 
+    if not isinstance(evals, dict):
+        warnings.append("evals.json must be an object")
+        evals = {}
     prompts = evals.get("evals") or []
+    if not isinstance(prompts, list):
+        warnings.append("evals.json evals must be a list")
+        prompts = []
     if len(prompts) < 2:
         warnings.append(f"evals.json has {len(prompts)} prompts (<2)")
-    for p in prompts:
+    for i, p in enumerate(prompts):
+        if not isinstance(p, dict):
+            warnings.append(f"evals.json evals[{i}] must be an object")
+            continue
         exp = p.get("expectations") or []
-        if len(exp) < 3:
+        if not isinstance(exp, list) or not all(isinstance(x, str) for x in exp):
+            warnings.append(
+                f"evals.json prompt id={p.get('id', '?')}: expectations must be a list of strings"
+            )
+        elif len(exp) < 3:
             warnings.append(
                 f"evals.json prompt id={p.get('id', '?')} has {len(exp)} expectations (<3)"
             )
@@ -981,6 +1001,8 @@ def process_skill(
 
     # Read triggering.json and sibling map up front (needed even when skipping).
     triggering = json.loads((EVALS_ROOT / skill / "triggering.json").read_text())
+    if not isinstance(triggering, list) or not all(isinstance(e, dict) for e in triggering):
+        return {"skill": skill, "hygiene": hygiene, "error": "triggering.json must be a list of objects"}
     readme = (EVALS_ROOT / skill / "README.md").read_text()
     sibling_entries = parse_sibling_map(readme)
     if not sibling_entries:

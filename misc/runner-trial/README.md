@@ -18,6 +18,7 @@ A short trial to choose the eval runner before more eval work is built on one. I
 | cost-estimate.md | The trial's cost, stated before any paid run, with its basis |
 | results.md | Results, the runner pick, the sized C1 extension and the vendored-folder recommendation |
 | sregym-feasibility.md | Whether SREGym can be adapted for EKS, and what it would add |
+| sregym-eks/ | SREGym's seeded faults as fixtures for eks-recon and eks-security on an EKS test cluster (its README.md) |
 | drive_c1.py | The C1 driver: runs the seven cases through the existing runner's functions, one case and arm at a time |
 | ../tests/test_drive_c1.py | The driver's tests, with the runner's functions mocked and no model call |
 
