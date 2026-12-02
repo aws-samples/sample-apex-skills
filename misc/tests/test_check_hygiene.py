@@ -181,7 +181,7 @@ class CheckHygienePlaceholders(unittest.TestCase):
             self.assertIn(text, res.stdout)
 
     def test_list_or_object_id_warns_and_goes_on(self):
-        for value, kind in ((["a"], "a list"), ({"a": 1}, "an object")):
+        for value in (["a"], {"a": 1}):
             with self.subTest(value=value):
                 self.edit_case(0, id=value)
                 self.edit_case(1, files=5)
