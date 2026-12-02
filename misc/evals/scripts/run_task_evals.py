@@ -1214,6 +1214,9 @@ def evaluate_with_timeouts(
     the evidence and failure_class "timeout"; a worker that raises scores
     failed with the error."""
     timeout = ASSERTION_TIMEOUT_SECONDS if timeout is None else timeout
+    not_a_list = _not_a_list(assertions)
+    if not_a_list is not None:
+        return not_a_list
     ctx = _mp_context()
     results: list[AssertionResult] = []
     for assertion in assertions:
@@ -1257,10 +1260,25 @@ def _merge_assertion_results(results: list[AssertionResult]) -> ProcessAssertion
     )
 
 
+def _not_a_list(assertions: Any) -> ProcessAssertionResults | None:
+    """One failed entry naming the type when the process_assertions value is
+    not a list, so a number does not stop the run and a dict or a string is
+    not scored as its keys or letters; None for a list."""
+    if isinstance(assertions, list):
+        return None
+    return _merge_assertion_results([AssertionResult(
+        assertion=assertions, passed=False,
+        evidence=f"process_assertions must be a list, got {type(assertions).__name__}",
+        failure_class=None, matching_calls=None)])
+
+
 def invalid_run_assertions(assertions: list[dict], reason: str) -> ProcessAssertionResults:
     """Every assertion failed for an invalid run, so the process layer
     counts the run instead of dropping it (as the grader layer does: an
     invalid run's grader pass rate is 0 in the pooled rate)."""
+    not_a_list = _not_a_list(assertions)
+    if not_a_list is not None:
+        return not_a_list
     return _merge_assertion_results([
         AssertionResult(assertion=a, passed=False, evidence=f"invalid run: {reason}",
                         failure_class="invalid_run", matching_calls=None)

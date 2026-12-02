@@ -1952,6 +1952,38 @@ class PerAssertionTimeout(unittest.TestCase):
         self.assertEqual(a, b)
 
 
+class ProcessAssertionsNotAList(unittest.TestCase):
+    """A process_assertions value that is not a list is one failed entry
+    naming its type, in a run and in an invalid run: 5 no longer raises,
+    and a dict or a string is not scored as its keys or letters."""
+
+    FORMS = ((5, "int"), ({"type": "no-tool-called", "tool": "Bash"}, "dict"), ("abc", "str"),
+             (None, "NoneType"), (0, "int"), (False, "bool"), ("", "str"), ({}, "dict"))
+
+    def check(self, res, value, type_name):
+        self.assertEqual((res.passed, res.failed, res.total, res.pass_rate), (0, 1, 1, 0.0))
+        r = res.results[0]
+        self.assertEqual((r.assertion, r.passed, r.failure_class), (value, False, None))
+        self.assertEqual(r.evidence, f"process_assertions must be a list, got {type_name}")
+
+    def test_run_scores_one_failed_entry(self):
+        traj = parse_events([INIT, RESULT])
+        for value, type_name in self.FORMS:
+            with self.subTest(value=value):
+                self.check(run_task_evals.evaluate_with_timeouts(traj, value), value, type_name)
+
+    def test_invalid_run_scores_one_failed_entry(self):
+        for value, type_name in self.FORMS:
+            with self.subTest(value=value):
+                self.check(run_task_evals.invalid_run_assertions(value, "subject exited 1"),
+                           value, type_name)
+
+    def test_list_is_unchanged(self):
+        res = run_task_evals.invalid_run_assertions([{"type": "tool-called", "tool": "Bash"}], "x")
+        self.assertEqual((res.total, res.results[0].evidence), (1, "invalid run: x"))
+        self.assertEqual(run_task_evals.evaluate_with_timeouts(parse_events([INIT, RESULT]), []).total, 0)
+
+
 # ---------- harness shapes and adapters -------------------------------------
 
 CODEX_STREAM = [
@@ -2451,6 +2483,17 @@ class RunSkill(Tmp):
                                wraps=run_task_evals.evaluate_with_timeouts) as ewt:
             self.run_it("eks-recon", runs=1)
         self.assertEqual(ewt.call_count, 2)
+
+    def test_process_assertions_not_a_list_does_not_stop_the_run(self):
+        self.write_own("eks-recon", [{"id": 1, "prompt": "p", "expectations": ["e"],
+                                      "process_assertions": 5}])
+        self.subject_fails.add((1, "without_skill", "run-1"))
+        out = self.run_it("eks-recon", runs=1)
+        self.assertFalse(out["history_entry"]["cases"][0]["pass"])
+        for arm in ("with_skill", "without_skill"):
+            pa = json.loads(next(self.evals.rglob(f"{arm}/run-1/process-assertions.json")).read_text())
+            self.assertEqual((pa["passed"], pa["total"]), (0, 1))
+            self.assertEqual(pa["results"][0]["evidence"], "process_assertions must be a list, got int")
 
     def test_class_target_runs_shared_cases_in_its_own_workspace(self):
         suite = self.tmp / "classes" / "apex-base" / "evals" / "read-only"
