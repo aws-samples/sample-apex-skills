@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from process_assertions import _bound, _bounds
+from process_assertions import _bounds
 
 
 @dataclass

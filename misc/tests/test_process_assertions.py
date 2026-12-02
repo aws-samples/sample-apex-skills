@@ -195,7 +195,7 @@ BASH = parse_events([{"type": "assistant", "message": {"content": [
 
 
 class MalformedEntriesFail(unittest.TestCase):
-    """An entry that passed when malformed is one failed entry naming the problem."""
+    """A malformed entry of each form below is one failed entry naming the problem."""
 
     def assert_process_fails(self, traj, entry, evidence):
         res = pa.evaluate(traj, [entry])
