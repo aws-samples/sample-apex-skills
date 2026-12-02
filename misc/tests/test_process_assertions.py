@@ -242,6 +242,8 @@ class MalformedEntriesFail(unittest.TestCase):
     def test_step_count_max_null(self):
         self.assert_process_fails(BASH, {"type": "step-count", "max": None},
                                   "'max' must be a number, got NoneType")
+        self.assert_process_fails(BASH, {"type": "step-count", "max": True},
+                                  "'max' must be a number, got bool")
 
     def test_contains_flags_other_than_i(self):
         root = _tmpdir(self)
