@@ -1,0 +1,1 @@
+../../../../../../../docs/adr/0005-skill-classes.md

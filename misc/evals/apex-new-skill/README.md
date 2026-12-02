@@ -2,7 +2,7 @@
 
 ## What these evals target
 
-The `apex-new-skill` skill teaches a contributor how to add a skill, or a class change, to this repository end to end: name, classes and layout, front matter, the `SKILL_META` line, the eval set and sibling-map updates, regenerating the docs, the CI checks, the ADR, the design-doc note and the fact check, the blog question, and the fork, branch, explicit-path commit and pull request flow. `triggering.json` checks that it fires on contributor phrasings (add, contribute, submit, retrofit, pick classes, change a class, open a PR for a new skill) and does not fire on skill-content tuning or edits, vendored-skill edits, a doc sync after a skill's files exist, an ADR that changes no skill and no class, EKS design, installing the skills, or PR help for another repo. `evals.json` exercises a greenfield add, a retrofit of a skill that landed without evals, the local pre-PR checks, and a class change with its ADR, design-doc note, fact check and blog question.
+The `apex-new-skill` skill teaches a contributor how to add a skill, or a class change, to this repository end to end: name, classes and layout, front matter, the `SKILL_META` line, the eval set and sibling-map updates, regenerating the docs, the CI checks, the ADR, the design-doc note and the fact check, the blog question, and the fork, branch, explicit-path commit and pull request flow. `triggering.json` checks that it fires on contributor phrasings (add, contribute, submit, retrofit, pick classes, change a class, open a PR for a new skill) and does not fire on skill-content tuning or edits, vendored-skill edits, a doc sync after a skill's files exist, an ADR that changes no skill and no class, EKS design, installing the skills, or PR help for another repo. `evals.json` exercises a greenfield add, a retrofit of a skill that landed without evals, the pre-PR checks, local and CI, a class change with its ADR, design-doc note, fact check and blog question, and a greenfield add with no classes: its `metadata.version`, the class-check runner and that a skill with no class gets no class check.
 
 ## Neighbour-skill disambiguation
 
@@ -21,7 +21,7 @@ The discriminator: getting a new or retrofitted skill into this repository (its 
 
 ## Live-MCP caveat
 
-No `evals.json` task needs a live cluster, MCP server or AWS credentials; all are `"live_only": false`. The task evals need repo fixtures (`classes/*/class.yaml`, `docs/adr/`, `misc/update-pages.sh`), and every eval has `files: []` today, so a run gets none of them as fixtures. The triggering runner links the skill folder to the real checkout (`misc/evals/scripts/run_triggering.py`), so a run may still read them there, and results can depend on that checkout.
+No `evals.json` task needs a live cluster, MCP server or AWS credentials; all are `"live_only": false`. Each eval stages these repo fixtures from files/shared/: `classes/*/class.yaml`, the `docs/adr/` records and README, and `misc/update-pages.sh`. Nothing else is staged: not `docs/design/skill-design.md`, `misc/update-skills-references.sh` or `CONTRIBUTING.md`, which the skill also reads, nor `classes/apex-base/rules.md`, which eval 4's change edits. Knowledge assertions also read the fixture files a run edits, so a knowledge score on these evals does not show the answer alone met them. The triggering runner links the skill folder to the real checkout (`misc/evals/scripts/run_triggering.py`), so a run may still read the unstaged files there, and results can depend on that checkout.
 
 ## How to run
 
@@ -30,7 +30,7 @@ From `misc/evals/`:
 - `make triggering-apex-new-skill`: triggering accuracy score (LIVE)
 - `make task-apex-new-skill`: task evals with grader (LIVE)
 - `make process-apex-new-skill`: process assertions against latest trajectory (deterministic)
-- `make artifact-apex-new-skill`: artifact validation against outputs/ (deterministic)
+- `make knowledge-apex-new-skill`: knowledge assertions against the latest response (deterministic)
 - `make composite-apex-new-skill`: weighted composite score and letter grade (deterministic)
 
 See `misc/evals/README.md` for the full capability catalogue and `.skilleval.yaml` for weight configuration.
