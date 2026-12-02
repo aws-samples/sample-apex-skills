@@ -18,7 +18,7 @@ What CONTRIBUTING.md asks for (section "Pre-PR checklist for new skills"):
 - "`misc/evals/<name>/triggering.json` has ≥16 prompts (≥8 positives, ≥8 negatives)"
 - "Every neighbour's `SIBLING_MAP` block in `misc/evals/<neighbour>/README.md` lists this new skill, and the corresponding negatives are in `misc/evals/<neighbour>/triggering.json`"
 
-The CI hygiene check asks for more (see "evals.json" below); `misc/evals/scripts/check_hygiene.py` holds the full list of what it fails on.
+The CI hygiene check asks for more (see "evals.json" below).
 
 ## 1. Scaffold
 
@@ -32,6 +32,8 @@ cd ../..
 ```
 
 This copies `misc/evals/_template/` to `misc/evals/<name>/` (`README.md`, `triggering.json`, `evals.json`, `.skilleval.yaml`, `files/`) and replaces `<REPLACE>` with the skill name. With `SIBLINGS=` it also writes one placeholder bullet per sibling into the README's SIBLING_MAP block.
+
+The template's `.skilleval.yaml` sets `artifact: 0.25` in `weights`. A skill whose eval runs write no files turns the artifact layer off and drops its weight, as `misc/evals/apex-new-skill/.skilleval.yaml` does (`artifact:` `enabled: false`, and no artifact key in `weights`).
 
 ## 2. triggering.json
 
@@ -54,6 +56,8 @@ Inside `<!-- SIBLING_MAP_START -->` and `<!-- SIBLING_MAP_END -->`, each bullet 
 ```
 - **`sibling-name`** (one-line scope), negatives 9, 10 ("short quoted near-miss phrase").
 ```
+
+The template (`misc/evals/_template/README.md`) and `update_sibling_map.py` write a dash, not a comma, after the scope; both forms parse.
 
 Every `should_trigger: false` entry in `triggering.json` must be attributed to a bullet by its index (1-based position in the list, as `update_sibling_map.py` counts), or the hygiene check fails.
 
@@ -83,4 +87,4 @@ grep -rn '<REPLACE' <name>/             # leftover placeholders; must print noth
 cd ../..
 ```
 
-Both `make` targets must exit 0. `make hygiene`, the form CI runs, passes a skill that has no eval set at all, which `make init-evals-finalize` fails. Live evals (`make triggering-<name>`, `make task-<name>`) call a model and are not required from a contributor: `misc/evals/README.md` says "Contributors write the eval set to at least the hygiene floor: `triggering.json` with at least 8 positives and 8 negatives, `evals.json` with at least 2 task prompts and at least 3 expectations each, and the set's `README.md`, with no `<REPLACE` marker left. ... Maintainers run the full eval suite after merge." The hygiene floor above still applies in CI.
+Both `make` targets must exit 0. `make hygiene`, the form CI runs, passes a skill that has no eval set at all, which `make init-evals-finalize` fails. Live evals (`make triggering-<name>`, `make task-<name>`) call a model and are not required from a contributor: `misc/evals/README.md` says "Contributors write the eval set to at least the hygiene floor: `triggering.json` with at least 8 positives and 8 negatives, `evals.json` with at least 2 task prompts and at least 3 expectations each, `.skilleval.yaml` with `skill_name` and `weights`, and the set's `README.md`, with no `<REPLACE` marker left. ... Maintainers run the full eval suite after merge." The hygiene floor above still applies in CI.

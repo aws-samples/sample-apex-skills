@@ -78,6 +78,74 @@ class CheckHygienePlaceholders(unittest.TestCase):
         readme.write_text(readme.read_text() + "\n<REPLACE: 1-3 sentence scope description>\n")
         self.assert_fails_on_placeholder("README.md")
 
+    def set_expectations(self, value) -> None:
+        def change(data):
+            data["evals"][0]["expectations"] = value
+        self.edit_json("evals.json", change)
+
+    def write_raw(self, name: str, value) -> None:
+        (self.evals / name).write_text(json.dumps(value) + "\n")
+
+    def assert_shape_fails(self, text: str) -> None:
+        res = self.run_check()
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn(text, res.stdout)
+
+    def test_expectations_not_a_list_fails(self):
+        """A number stopped hygiene on a traceback, and a string or an object was
+        counted by its letters or keys. Each now fails, naming the case."""
+        for value in (5, "abc", {"a": 1, "b": 2, "c": 3}):
+            with self.subTest(value=value):
+                self.set_expectations(value)
+                self.assert_shape_fails("evals.json prompt id=1: expectations must be a list of strings")
+
+    def test_expectations_entry_not_a_string_fails(self):
+        self.set_expectations(["a", "b", 3])
+        self.assert_shape_fails("evals.json prompt id=1: expectations must be a list of strings")
+
+    def test_falsy_expectations_fail_the_minimum(self):
+        for value in (None, 0, False, "", {}):
+            with self.subTest(value=value):
+                self.set_expectations(value)
+                self.assert_shape_fails("evals.json prompt id=1 has 0 expectations (<3)")
+
+    def test_triggering_not_a_list_of_objects_fails(self):
+        entries = json.loads((self.evals / "triggering.json").read_text())
+        for value in (5, None, "abc", {"query": "q", "should_trigger": True}):
+            with self.subTest(value=value):
+                self.write_raw("triggering.json", value)
+                self.assert_shape_fails("triggering.json must be a list")
+        self.write_raw("triggering.json", entries + ["x"])
+        self.assert_shape_fails(f"triggering.json[{len(entries)}] must be an object")
+
+    def test_evals_json_shape_fails(self):
+        data = json.loads((self.evals / "evals.json").read_text())
+        for value in ([data], 5):
+            with self.subTest(top=type(value).__name__):
+                self.write_raw("evals.json", value)
+                self.assert_shape_fails("evals.json must be an object")
+        for value in (5, "abc", {"a": 1}):
+            with self.subTest(evals=value):
+                self.write_raw("evals.json", dict(data, evals=value))
+                self.assert_shape_fails("evals.json evals must be a list")
+        self.write_raw("evals.json", dict(data, evals=data["evals"] + ["x"]))
+        self.assert_shape_fails(f"evals.json evals[{len(data['evals'])}] must be an object")
+
+    def test_run_all_evals_stops_on_a_bad_triggering_json(self):
+        self.write_raw("triggering.json", 5)
+        code = (
+            "import run_all_evals as r; "
+            f"print(r.process_skill({SKILL!r}, model_flag=None, runs_flag=None, "
+            "workers_flag=None, skip_triggering=True, resolved_model='', "
+            "resolved_provider='', resolved_runs=1)['error'])"
+        )
+        res = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
+            cwd=self.root / "misc" / "evals" / "scripts",
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("triggering.json must be a list of objects", res.stdout)
+
     def set_knowledge(self, assertions: list) -> None:
         def change(data):
             data["evals"][0]["knowledge_assertions"] = assertions
