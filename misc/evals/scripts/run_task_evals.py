@@ -1439,6 +1439,11 @@ def target_cases(target: dict, include_live_only: bool) -> list[dict]:
         for case in json.loads((target["own_eval_dir"] / "evals.json").read_text()).get("evals") or []:
             own.append(dict(case, _source="own", _fixture_root=target["own_eval_dir"]))
     cases = merge_cases(own, load_shared_cases(target["classes"]))
+    for case in cases:
+        exp = case.get("expectations")
+        if "expectations" in case and not (isinstance(exp, list) and all(isinstance(x, str) for x in exp)):
+            raise ValueError(f"{case['_source']}: case id {case.get('id')!r}: "
+                             "expectations must be a list of strings")
     return cases if include_live_only else [c for c in cases if not c.get("live_only")]
 
 
