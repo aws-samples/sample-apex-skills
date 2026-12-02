@@ -2,7 +2,7 @@
 
 <!-- Brief description of what this PR changes. -->
 
-## If this PR adds or changes a skill
+## If this PR adds or changes a skill or a class
 
 - [ ] Walked the new-skill steps in `CONTRIBUTING.md`
 - [ ] `skills/<skill>/SKILL.md` present with valid frontmatter
