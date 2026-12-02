@@ -109,7 +109,7 @@ git ls-files --others skills/<name>/
 git add skills/<name>/SKILL.md skills/<name>/references/<file>.md
 ```
 
-Then run each Steward `generators` entry's `run` command whose status is `exists`, in order. For a skill that names classes, and in a class change, run the class sync, `python3 misc/sync-classes.py`, first and stage what it writes, then the other `exists` generators in order (as `.github/workflows/class-sync.yml` does). Then confirm the wrapper page exists:
+Then run each Steward `generators` entry's `run` command whose status is `exists`, in order; for a skill that names classes, and in a class change, run the class sync, `python3 misc/sync-classes.py`, first and stage what it writes, then the others in order (as `.github/workflows/class-sync.yml` does). Then confirm the wrapper page exists:
 
 ```bash
 ls misc/website/docs/skills/*/<name>/index.md   # must exist; if not, the skill was not staged
@@ -128,7 +128,7 @@ DevOps Agent port: whenever you create or update a skill, check in this order:
 
 ## Step 6: Run the checks
 
-Run every check in [references/repo-checks.md](references/repo-checks.md), section "Checks", plus each Steward generator's `check` command and `python3 -B classes/steward/scripts/run_checks.py`, which runs each class check with status `exists` on every skill that names classes, through each class's parents, and exits 1 on any fail or error. A skill with no `metadata.apex-classes` gets no class check: `0 checks on 0 skills` means nothing was checked. The version check reads the committed skill, so commit locally on the feature branch first (the push still waits for the contributor). Fix until each exits 0; a failure in a file this change did not touch is reported to the contributor, not fixed here. These are among the commands the `docs-sync` and `evals` CI jobs run; `run_checks.py` is what the `class-checks` job runs.
+Run every check in [references/repo-checks.md](references/repo-checks.md), section "Checks", plus each Steward generator's `check` command and `python3 -B classes/steward/scripts/run_checks.py`, which runs each class check with status `exists` on every skill that names classes, through each class's parents, and exits 1 on any fail or error. A skill with no `metadata.apex-classes` gets no class check: `0 checks on 0 skills` means nothing was checked. The version check reads the committed skill: before the step 8 commit it reports `cannot read ... at HEAD`, so for a skill that names classes run it again after that commit, before the push. Fix until each exits 0; a failure in a file this change did not touch is reported to the contributor, not fixed here. These are among the commands the `docs-sync` and `evals` CI jobs run; `run_checks.py` is what the `class-checks` job runs.
 
 ## Step 7: Record the decision
 
