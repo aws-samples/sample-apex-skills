@@ -156,6 +156,50 @@ class ArtifactEntries(unittest.TestCase):
             self.assertIn(line, err.getvalue())
 
 
+class ArtifactPathsStayInside(unittest.TestCase):
+    """A path, glob, root_glob or script path that leaves its root is one failed entry."""
+
+    def setUp(self):
+        self.tmp = _tmpdir(self)
+        self.out = self.tmp / "run" / "outputs"
+        self.out.mkdir(parents=True)
+        (self.tmp / "secret.txt").write_text("TOKEN")
+        self.script = self.tmp / "x.sh"
+        self.script.write_text("#!/bin/sh\nexit 0\n")
+        self.script.chmod(0o755)
+
+    def test_structural_path_outside_the_root_is_one_failed_entry(self):
+        for bad, pattern in (({"type": "file-exists", "path": "../../secret.txt"}, "../../secret.txt"),
+                             ({"type": "contains", "file": "../../secret.txt", "pattern": "TOKEN"},
+                              "../../secret.txt"),
+                             ({"type": "file-count", "glob": "../../*.txt", "min": 1}, "../../*.txt")):
+            with self.subTest(bad=bad):
+                res = av.run_structural_assertions(self.out, [bad])[0]
+                self.assertEqual((res.status, res.evidence),
+                                 ("failed", f"assertion raised ValueError: {pattern!r} leaves its root"))
+
+    def test_root_glob_outside_outputs_is_one_failed_entry(self):
+        res = av.validate_run(self.out, {"root_glob": "..", "structural": [OK_ARTIFACT]}, REPO_ROOT)
+        self.assertEqual([(r.status, r.evidence) for r in res.structural_results],
+                         [("failed", "root_glob '..' cannot be read: ValueError: '..' leaves its root")])
+
+    def test_script_path_outside_the_repo_is_one_failed_result(self):
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        for path in (str(self.script), "../x.sh"):
+            with self.subTest(path=path):
+                res = av.run_validators(self.out, [{"type": "script", "path": path}], repo)
+                self.assertEqual([(r.status, r.detail) for r in res],
+                                 [("failed", f"validator raised ValueError: {path!r} leaves its root")])
+
+    def test_inside_paths_still_pass(self):
+        (self.out / "a..b.txt").write_text("TOKEN")
+        res = av.run_structural_assertions(self.out, [
+            {"type": "file-exists", "path": "a..b.txt"},
+            {"type": "contains", "file": "./a..b.txt", "pattern": "TOKEN"}])
+        self.assertEqual([r.status for r in res], ["passed", "passed"])
+
+
 class RegressionListsMalformedEntries(unittest.TestCase):
     """The regression report's failed-assertion lists read an entry of any shape."""
 

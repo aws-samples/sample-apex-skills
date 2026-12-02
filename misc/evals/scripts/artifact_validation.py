@@ -117,7 +117,7 @@ PROJECT_MARKERS = ("main.tf", "Chart.yaml", "kustomization.yaml", "package.json"
 
 def detect_project_root(outputs_dir: Path, root_glob: str | None = None) -> Path | None:
     if root_glob:
-        matches = sorted(outputs_dir.glob(root_glob))
+        matches = sorted(outputs_dir.glob(_stays_inside(root_glob)))
         dirs = [m for m in matches if m.is_dir()]
         if dirs:
             return dirs[0]
@@ -134,8 +134,17 @@ def detect_project_root(outputs_dir: Path, root_glob: str | None = None) -> Path
 
 # --- Glob helpers ---
 
+def _stays_inside(pattern: str) -> str:
+    """The pattern, or ValueError when it is absolute or holds a '..' segment,
+    so a check reads and runs only inside its root."""
+    path = Path(pattern)
+    if path.is_absolute() or ".." in path.parts:
+        raise ValueError(f"{pattern!r} leaves its root")
+    return pattern
+
+
 def _resolve_glob(root: Path, pattern: str) -> list[Path]:
-    results = sorted(root.glob(pattern))
+    results = sorted(root.glob(_stays_inside(pattern)))
     return [r for r in results if r.is_file()]
 
 
@@ -1151,7 +1160,7 @@ def _validator_kubectl_dry_run(root: Path, validator: dict) -> ValidatorResult:
 
 
 def _validator_script(root: Path, validator: dict, repo_root: Path) -> ValidatorResult:
-    script_path = repo_root / validator["path"]
+    script_path = repo_root / _stays_inside(validator["path"])
     if not script_path.exists():
         return ValidatorResult(
             validator=validator, status="failed",
