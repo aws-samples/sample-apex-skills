@@ -2265,6 +2265,43 @@ class ClassCases(Tmp):
                                                 "expectations must be a list of strings"):
             load({"expectations": ["e"]}, ["apex-base"])
 
+    def test_malformed_sets_stop_at_load_naming_the_file_and_entry(self):
+        root, suite = self.make_class([])
+        own_dir = self.tmp / "own"
+        own_dir.mkdir()
+        own_json, class_json = own_dir / "evals.json", suite / "evals.json"
+        good = {"evals": [{"id": 1, "prompt": "p"}]}
+        for shape, own, cls, where, msg in (
+                ("own entry x", {"evals": ["x"]}, None, own_json, r"evals\[0\] must be an object"),
+                ("own entry 5", {"evals": [{"id": 1, "prompt": "p"}, 5]}, None, own_json,
+                 r"evals\[1\] must be an object"),
+                ("own set a list", [{"id": 1, "prompt": "p"}], None, own_json,
+                 "the top level must be an object"),
+                ("class set a list", good, [{"id": 9001, "prompt": "p"}], class_json,
+                 "the top level must be an object"),
+                ("class evals 5", good, {"evals": 5}, class_json, "evals must be a list"),
+                ("class entry x", good, {"evals": [{"id": 9001, "prompt": "p"}, "x"]}, class_json,
+                 r"evals\[1\] must be an object"),
+                ("own case with no id", {"evals": [{"prompt": "p"}]}, None, own_json,
+                 r"evals\[0\] has no id")):
+            with self.subTest(shape=shape):
+                own_json.write_text(json.dumps(own))
+                class_json.write_text(json.dumps({"evals": []} if cls is None else cls))
+                with mock.patch.object(run_task_evals, "CLASSES_ROOT", root):
+                    with self.assertRaisesRegex(ValueError, f"^{re.escape(str(where))}: {msg}$"):
+                        run_task_evals.target_cases({"own_eval_dir": own_dir, "classes": ["apex-base"]}, True)
+
+    def test_every_shipped_set_loads(self):
+        keys = (set(run_task_evals.discover_skills()) | set(run_task_evals.REFUSED_TARGETS)
+                | {t["run_key"] for t in run_task_evals.CLASS_TARGETS})
+        for key in sorted(keys):
+            with self.subTest(key=key):
+                run_task_evals.target_cases(run_task_evals.resolve_target(key), True)
+        for path in (sorted(run_task_evals.EVALS_ROOT.glob("*/evals.json"))
+                     + sorted(run_task_evals.CLASSES_ROOT.glob("*/evals/*/evals.json"))):
+            with self.subTest(path=str(path)):
+                self.assertIsInstance(run_task_evals._read_cases(path), list)
+
     def test_fixtures_stage_from_the_class_folder(self):
         _root, suite = self.make_class([])
         sandbox = self.tmp / "sb"
