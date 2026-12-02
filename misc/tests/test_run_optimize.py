@@ -185,19 +185,33 @@ class TestRunOptimize(unittest.TestCase):
             self.assertFalse(out.exists())
 
     def test_bad_triggering_entry_stops_with_one_error(self):
-        for bad in ("not an object", {"should_trigger": False}):
-            with tempfile.TemporaryDirectory() as tmp, \
-                    mock.patch.object(run_optimize, "EVALS_ROOT", Path(tmp)), \
-                    mock.patch.object(run_optimize.subprocess, "run") as run, \
-                    mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-                trig = Path(tmp, SKILL, "triggering.json")
-                trig.parent.mkdir()
-                trig.write_text(json.dumps([{"query": "q", "should_trigger": True}, bad]))
-                rc, _ = run_main(tmp, {"skill_name": SKILL, "description": "d", "results": []}, "--model", "m")
-                self.assertEqual(rc, 1)
-                run.assert_not_called()
-                self.assertEqual(err.getvalue().splitlines(),
-                                 [f"error: {trig}: entry 1 is not an object with a `query`"])
+        for bad in ("not an object", {"should_trigger": False}, {"query": ["a"]}):
+            with self.subTest(bad=bad):
+                with tempfile.TemporaryDirectory() as tmp, \
+                        mock.patch.object(run_optimize, "EVALS_ROOT", Path(tmp)), \
+                        mock.patch.object(run_optimize.subprocess, "run") as run, \
+                        mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                    trig = Path(tmp, SKILL, "triggering.json")
+                    trig.parent.mkdir()
+                    trig.write_text(json.dumps([{"query": "q", "should_trigger": True}, bad]))
+                    rc, _ = run_main(tmp, {"skill_name": SKILL, "description": "d", "results": []}, "--model", "m")
+                    self.assertEqual(rc, 1)
+                    run.assert_not_called()
+                    self.assertEqual(err.getvalue().splitlines(),
+                                     [f"error: {trig}: entry 1 is not an object with a string `query`"])
+
+    def test_triggering_not_a_list_stops_with_one_error(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(run_optimize, "EVALS_ROOT", Path(tmp)), \
+                mock.patch.object(run_optimize.subprocess, "run") as run, \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            trig = Path(tmp, SKILL, "triggering.json")
+            trig.parent.mkdir()
+            trig.write_text(json.dumps({"query": "q"}))
+            rc, _ = run_main(tmp, {"skill_name": SKILL, "description": "d", "results": []}, "--model", "m")
+            self.assertEqual(rc, 1)
+            run.assert_not_called()
+            self.assertEqual(err.getvalue().splitlines(), [f"error: {trig}: must be a JSON list of objects"])
 
     def test_missing_model_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

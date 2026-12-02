@@ -199,9 +199,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {results} is a run of {raw['skill_name']}, not {args.skill}", file=sys.stderr)
         return 1
     cases = json.loads(triggering.read_text())
-    bad = next((i for i, c in enumerate(cases) if not isinstance(c, dict) or "query" not in c), None)
+    if not isinstance(cases, list):
+        print(f"error: {triggering}: must be a JSON list of objects", file=sys.stderr)
+        return 1
+    bad = next((i for i, c in enumerate(cases) if not isinstance(c, dict) or not isinstance(c.get("query"), str)), None)
     if bad is not None:
-        print(f"error: {triggering}: entry {bad} is not an object with a `query`", file=sys.stderr)
+        print(f"error: {triggering}: entry {bad} is not an object with a string `query`", file=sys.stderr)
         return 1
     current = {c["query"] for c in cases}
     stale = [r["query"] for r in raw["results"] if r["query"] not in current]
