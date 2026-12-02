@@ -2172,6 +2172,26 @@ class ClassCases(Tmp):
         with self.assertRaisesRegex(ValueError, "repeats"):
             merge(own, [{"id": 1, "_source": "a"}])
 
+    def test_expectations_must_be_a_list_of_strings_at_load(self):
+        root, _suite = self.make_class([{"id": 9001, "prompt": "p", "expectations": "abc"}])
+        own_dir = self.tmp / "own"
+        own_dir.mkdir()
+
+        def load(case, classes=()):
+            (own_dir / "evals.json").write_text(json.dumps({"evals": [dict({"id": 1, "prompt": "p"}, **case)]}))
+            with mock.patch.object(run_task_evals, "CLASSES_ROOT", root):
+                return run_task_evals.target_cases({"own_eval_dir": own_dir, "classes": list(classes)}, True)
+
+        self.assertEqual([c["id"] for c in load({"expectations": ["e"]})], [1])
+        self.assertEqual([c["id"] for c in load({})], [1])  # an artifact-only case has none
+        for value in (5, None, "abc", {"a": 1}, ["e", 2]):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "own: case id 1: expectations must be a list of strings"):
+                    load({"expectations": value})
+        with self.assertRaisesRegex(ValueError, "class:apex-base/injection: case id 9001: "
+                                                "expectations must be a list of strings"):
+            load({"expectations": ["e"]}, ["apex-base"])
+
     def test_fixtures_stage_from_the_class_folder(self):
         _root, suite = self.make_class([])
         sandbox = self.tmp / "sb"

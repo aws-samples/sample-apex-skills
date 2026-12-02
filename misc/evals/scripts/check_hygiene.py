@@ -85,6 +85,10 @@ def main() -> int:
             triggering = []
         except json.JSONDecodeError:
             triggering = []
+        # hygiene_check warned on a value that is not a list of objects; the
+        # sibling map is not checked on one.
+        if not isinstance(triggering, list) or not all(isinstance(e, dict) for e in triggering):
+            triggering = []
 
         try:
             readme = readme_path.read_text()
@@ -112,6 +116,8 @@ def main() -> int:
             evals_data = json.loads(evals_path.read_text())
         except (FileNotFoundError, json.JSONDecodeError):
             evals_data = {}
+        if not isinstance(evals_data, dict):
+            evals_data = {}
 
         evals_skill_name = evals_data.get("skill_name")
         if evals_skill_name and evals_skill_name != skill:
@@ -121,8 +127,12 @@ def main() -> int:
 
         # 2. Duplicate id values within evals.json.
         prompts = evals_data.get("evals") or []
+        if not isinstance(prompts, list):
+            prompts = []
         seen_ids: dict[Any, int] = {}
         for idx, p in enumerate(prompts):
+            if not isinstance(p, dict):
+                continue
             pid = p.get("id")
             if pid is None:
                 continue
@@ -132,6 +142,9 @@ def main() -> int:
                 )
             else:
                 seen_ids[pid] = idx
+
+        # The checks below read object entries only; hygiene_check warned on the rest.
+        prompts = [p for p in prompts if isinstance(p, dict)]
 
         # --- Additional checks (like the ones above, these append warnings
         #     that fail hygiene; evals.yml runs this gate on every PR
