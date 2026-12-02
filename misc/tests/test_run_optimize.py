@@ -7,6 +7,7 @@ Run directly with:
     python3 -B misc/tests/test_run_optimize.py
 """
 
+import io
 import json
 import os
 import sys
@@ -182,6 +183,21 @@ class TestRunOptimize(unittest.TestCase):
             self.assertEqual(rc, 1)
             run.assert_not_called()
             self.assertFalse(out.exists())
+
+    def test_bad_triggering_entry_stops_with_one_error(self):
+        for bad in ("not an object", {"should_trigger": False}):
+            with tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(run_optimize, "EVALS_ROOT", Path(tmp)), \
+                    mock.patch.object(run_optimize.subprocess, "run") as run, \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                trig = Path(tmp, SKILL, "triggering.json")
+                trig.parent.mkdir()
+                trig.write_text(json.dumps([{"query": "q", "should_trigger": True}, bad]))
+                rc, _ = run_main(tmp, {"skill_name": SKILL, "description": "d", "results": []}, "--model", "m")
+                self.assertEqual(rc, 1)
+                run.assert_not_called()
+                self.assertEqual(err.getvalue().splitlines(),
+                                 [f"error: {trig}: entry 1 is not an object with a `query`"])
 
     def test_missing_model_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
