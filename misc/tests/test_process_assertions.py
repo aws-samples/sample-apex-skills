@@ -189,5 +189,89 @@ class RegressionListsMalformedEntries(unittest.TestCase):
         self.assertEqual([(f["type"], f["detail"]) for f in failed], [("unknown", "?")])
 
 
+NAN = float("nan")
+BASH = parse_events([{"type": "assistant", "message": {"content": [
+    {"type": "tool_use", "name": "Bash", "input": {}}]}}])
+
+
+class MalformedEntriesFail(unittest.TestCase):
+    """An entry that passed when malformed is one failed entry naming the problem."""
+
+    def assert_process_fails(self, traj, entry, evidence):
+        res = pa.evaluate(traj, [entry])
+        self.assertEqual((res.passed, res.failed), (0, 1))
+        self.assertIn(evidence, res.results[0].evidence)
+
+    def assert_structural_fails(self, root, entry, evidence):
+        res = av.run_structural_assertions(root, [entry])
+        self.assertEqual([r.status for r in res], ["failed"])
+        self.assertIn(evidence, res[0].evidence)
+
+    def test_misspelled_bound_key(self):
+        for entry in ({"type": "step-count", "mni": 2},
+                      {"type": "tool-call-count", "tool": "Bash", "mni": 1}):
+            with self.subTest(entry=entry):
+                self.assert_process_fails(TRAJ, entry, "unknown key(s) ['mni']")
+        root = _tmpdir(self)
+        (root / "main.tf").write_text("")
+        self.assert_structural_fails(root, {"type": "file-count", "glob": "*.tf", "mn": 5},
+                                     "unknown key(s) ['mn']")
+
+    def test_count_with_no_bound(self):
+        self.assert_process_fails(TRAJ, {"type": "tool-call-count", "tool": "Bash"},
+                                  "needs 'min' or 'max'")
+        self.assert_structural_fails(_tmpdir(self), {"type": "file-count", "glob": "*.md"},
+                                     "needs 'min' or 'max'")
+
+    def test_no_tool_called_tool_not_a_string(self):
+        self.assert_process_fails(BASH, {"type": "no-tool-called", "tool": ["Bash"]},
+                                  "'tool' must be a string, got list")
+
+    def test_nan_bound(self):
+        for traj, entry, key in (
+                (BASH, {"type": "step-count", "max": NAN}, "max"),
+                (TRAJ, {"type": "tool-call-count", "tool": "Bash", "min": NAN}, "min"),
+                (BASH, {"type": "tool-called", "tool": "Bash", "max": NAN}, "max"),
+                (TRAJ, {"type": "tool-effectiveness", "max_consecutive_no_progress": NAN},
+                 "max_consecutive_no_progress")):
+            with self.subTest(entry=entry):
+                self.assert_process_fails(traj, entry, f"assertion raised ValueError: '{key}' is NaN")
+        self.assert_structural_fails(_tmpdir(self), {"type": "file-count", "glob": "*.md", "min": NAN},
+                                     "assertion raised ValueError: 'min' is NaN")
+
+    def test_step_count_max_null(self):
+        self.assert_process_fails(BASH, {"type": "step-count", "max": None},
+                                  "'max' must be a number, got NoneType")
+
+    def test_contains_flags_other_than_i(self):
+        root = _tmpdir(self)
+        (root / "main.tf").write_text("Secret: abc\n")
+        for atype in ("contains", "not-contains"):
+            with self.subTest(atype=atype):
+                self.assert_structural_fails(
+                    root, {"type": atype, "file": "main.tf", "pattern": "secret", "flags": "I"},
+                    "'flags' must be \"i\", got 'I'")
+
+    def test_hcl_resource_type_is_literal(self):
+        root = _tmpdir(self)
+        (root / "main.tf").write_text('resource "aws_s3_bucket" "logs" {\n}\n')
+        self.assert_structural_fails(
+            root, {"type": "hcl-resource-exists", "resource_type": ".*", "resource_name": "logs"},
+            "HCL block '.* \"logs\"' not found")
+
+    def test_script_args_a_string(self):
+        root = _tmpdir(self)
+        script = root / "argv.sh"
+        script.write_text('#!/bin/sh\necho "argc=$#"\n')
+        script.chmod(0o755)
+        res = av.run_validators(root, [{"type": "script", "path": "argv.sh", "args": "{root}"}], root)
+        self.assertEqual([(r.status, r.detail) for r in res],
+                         [("failed", "validator raised TypeError: 'args' must be a list, got str")])
+
+    def test_empty_tool_sequence(self):
+        self.assert_process_fails(TRAJ, {"type": "tool-sequence", "sequence": []},
+                                  "'sequence' is empty: []")
+
+
 if __name__ == "__main__":
     unittest.main()
