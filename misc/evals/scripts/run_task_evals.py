@@ -1397,7 +1397,7 @@ def resolve_target(run_key: str) -> dict:
 def _read_cases(path: Path) -> list[dict]:
     """The `evals` entries of an evals.json. A top level that is not an
     object, an `evals` that is present, truthy and not a list, or an entry
-    that is not an object raises ValueError naming the file and entry index."""
+    that is not an object raises ValueError naming the file, and for an entry its index."""
     data = json.loads(path.read_text())
     if not isinstance(data, dict):
         raise ValueError(f"{path}: the top level must be an object")
