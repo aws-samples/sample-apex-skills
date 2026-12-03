@@ -51,6 +51,7 @@
     "joi": ">=18.2.1",
     "@babel/core": ">=7.29.6",
     "http-proxy-middleware": ">=3.0.6",
-    "tinypool": ">=2.1.2"
+    "tinypool": ">=2.1.2",
+    "websocket-driver": ">=0.8.1"
   }
 }

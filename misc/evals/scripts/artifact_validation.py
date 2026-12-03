@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from process_assertions import _bounds
+
 
 @dataclass
 class ArtifactAssertionResult:
@@ -117,7 +119,7 @@ PROJECT_MARKERS = ("main.tf", "Chart.yaml", "kustomization.yaml", "package.json"
 
 def detect_project_root(outputs_dir: Path, root_glob: str | None = None) -> Path | None:
     if root_glob:
-        matches = sorted(outputs_dir.glob(root_glob))
+        matches = sorted(outputs_dir.glob(_stays_inside(root_glob)))
         dirs = [m for m in matches if m.is_dir()]
         if dirs:
             return dirs[0]
@@ -134,8 +136,17 @@ def detect_project_root(outputs_dir: Path, root_glob: str | None = None) -> Path
 
 # --- Glob helpers ---
 
+def _stays_inside(pattern: str) -> str:
+    """The pattern, or ValueError when it is absolute or holds a '..' segment,
+    so a check's pattern cannot name a path outside its root (a lexical test; links are not resolved)."""
+    path = Path(pattern)
+    if path.is_absolute() or ".." in path.parts:
+        raise ValueError(f"{pattern!r} leaves its root")
+    return pattern
+
+
 def _resolve_glob(root: Path, pattern: str) -> list[Path]:
-    results = sorted(root.glob(pattern))
+    results = sorted(root.glob(_stays_inside(pattern)))
     return [r for r in results if r.is_file()]
 
 
@@ -183,10 +194,18 @@ def _eval_file_not_exists(root: Path, assertion: dict) -> ArtifactAssertionResul
     )
 
 
+def _flags(assertion: dict) -> int:
+    """contains and not-contains read `flags` "i" or none; any other value raises."""
+    flags = assertion.get("flags", "")
+    if flags not in ("", "i"):
+        raise ValueError(f"'flags' must be \"i\", got {flags!r}")
+    return re.IGNORECASE if flags == "i" else 0
+
+
 def _eval_contains(root: Path, assertion: dict) -> ArtifactAssertionResult:
     file_pattern = assertion["file"]
     regex = assertion["pattern"]
-    flags = re.IGNORECASE if assertion.get("flags", "") == "i" else 0
+    flags = _flags(assertion)
 
     matches = _resolve_glob(root, file_pattern)
     if not matches:
@@ -227,7 +246,7 @@ def _eval_contains(root: Path, assertion: dict) -> ArtifactAssertionResult:
 def _eval_not_contains(root: Path, assertion: dict) -> ArtifactAssertionResult:
     file_pattern = assertion["file"]
     regex = assertion["pattern"]
-    flags = re.IGNORECASE if assertion.get("flags", "") == "i" else 0
+    flags = _flags(assertion)
 
     matches = _resolve_glob(root, file_pattern)
     if not matches:
@@ -370,8 +389,7 @@ def _eval_json_valid(root: Path, assertion: dict) -> ArtifactAssertionResult:
 
 def _eval_file_count(root: Path, assertion: dict) -> ArtifactAssertionResult:
     pattern = assertion["glob"]
-    min_count = assertion.get("min")
-    max_count = assertion.get("max")
+    min_count, max_count = _bounds(assertion, "glob")
 
     matches = _resolve_glob(root, pattern)
     count = len(matches)
@@ -417,7 +435,7 @@ def _eval_hcl_resource_exists(root: Path, assertion: dict) -> ArtifactAssertionR
             file_matched=None,
         )
 
-    pattern = rf'{resource_type}\s+"?{re.escape(resource_name)}"?\s*\{{'
+    pattern = rf'{re.escape(resource_type)}\s+"?{re.escape(resource_name)}"?\s*\{{'
     for f in tf_files:
         try:
             content = f.read_text(errors="replace")
@@ -1151,13 +1169,15 @@ def _validator_kubectl_dry_run(root: Path, validator: dict) -> ValidatorResult:
 
 
 def _validator_script(root: Path, validator: dict, repo_root: Path) -> ValidatorResult:
-    script_path = repo_root / validator["path"]
+    script_path = repo_root / _stays_inside(validator["path"])
     if not script_path.exists():
         return ValidatorResult(
             validator=validator, status="failed",
             detail=f"Script not found: {validator['path']}", exit_code=None, duration_ms=0,
         )
 
+    if not isinstance(validator.get("args", []), list):
+        raise TypeError(f"'args' must be a list, got {type(validator['args']).__name__}")
     args = []
     for arg in validator.get("args", []):
         args.append(arg.replace("{root}", str(root)))
