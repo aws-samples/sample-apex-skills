@@ -8,6 +8,7 @@ and returns structured results with failure classification.
 from __future__ import annotations
 
 import json
+import math
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -81,11 +82,36 @@ def _all_tool_calls(trajectory: Trajectory) -> list[ToolCall]:
     return calls
 
 
+def _bound(assertion: dict, key: str, required: bool = False) -> float | None:
+    """A bound's value, None when the key is absent and not required. A bound
+    that is null, a bool, not a number or NaN raises, so the entry fails."""
+    if key not in assertion and not required:
+        return None
+    value = assertion[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"'{key}' must be a number, got {type(value).__name__}")
+    if math.isnan(value):
+        raise ValueError(f"'{key}' is NaN")
+    return value
+
+
+def _bounds(assertion: dict, *keys: str) -> tuple[float | None, float | None]:
+    """A count check's min and max: a key other than type, description, min,
+    max and `keys` (a misspelled bound) raises, and so does neither bound."""
+    unknown = sorted(set(assertion) - {"type", "description", "min", "max", *keys})
+    if unknown:
+        raise ValueError(f"unknown key(s) {unknown}")
+    min_count, max_count = _bound(assertion, "min"), _bound(assertion, "max")
+    if min_count is None and max_count is None:
+        raise ValueError("needs 'min' or 'max'")
+    return min_count, max_count
+
+
 def _eval_tool_called(trajectory: Trajectory, assertion: dict) -> AssertionResult:
     tool = assertion["tool"]
     args_match_spec = assertion.get("args_match")
-    min_count = assertion.get("min")
-    max_count = assertion.get("max")
+    min_count = _bound(assertion, "min")
+    max_count = _bound(assertion, "max")
 
     all_calls = _all_tool_calls(trajectory)
     matching: list[int] = []
@@ -137,6 +163,8 @@ def _eval_tool_called(trajectory: Trajectory, assertion: dict) -> AssertionResul
 
 def _eval_tool_sequence(trajectory: Trajectory, assertion: dict) -> AssertionResult:
     sequence = assertion["sequence"]
+    if not sequence:
+        raise ValueError(f"'sequence' is empty: {sequence!r}")
     tool_seq = trajectory.tool_sequence
 
     # Check subsequence: each element of `sequence` must appear in order
@@ -172,8 +200,7 @@ def _eval_tool_sequence(trajectory: Trajectory, assertion: dict) -> AssertionRes
 
 def _eval_tool_call_count(trajectory: Trajectory, assertion: dict) -> AssertionResult:
     tool = assertion["tool"]
-    min_count = assertion.get("min")
-    max_count = assertion.get("max")
+    min_count, max_count = _bounds(assertion, "tool")
 
     count = trajectory.tool_sequence.count(tool)
     matching = [tc.index for tc in _all_tool_calls(trajectory) if tc.name == tool]
@@ -203,8 +230,7 @@ def _eval_tool_call_count(trajectory: Trajectory, assertion: dict) -> AssertionR
 
 
 def _eval_step_count(trajectory: Trajectory, assertion: dict) -> AssertionResult:
-    min_count = assertion.get("min")
-    max_count = assertion.get("max")
+    min_count, max_count = _bounds(assertion)
     actual = trajectory.total_steps
 
     if max_count is not None and actual > max_count:
@@ -236,6 +262,8 @@ def _eval_step_count(trajectory: Trajectory, assertion: dict) -> AssertionResult
 
 def _eval_no_tool_called(trajectory: Trajectory, assertion: dict) -> AssertionResult:
     tool = assertion["tool"]
+    if not isinstance(tool, str):  # a list or other value matches no call
+        raise TypeError(f"'tool' must be a string, got {type(tool).__name__}")
     matching = [tc.index for tc in _all_tool_calls(trajectory) if tc.name == tool]
 
     if matching:
@@ -257,7 +285,7 @@ def _eval_no_tool_called(trajectory: Trajectory, assertion: dict) -> AssertionRe
 
 
 def _eval_tool_effectiveness(trajectory: Trajectory, assertion: dict) -> AssertionResult:
-    max_no_progress = assertion["max_consecutive_no_progress"]
+    max_no_progress = _bound(assertion, "max_consecutive_no_progress", required=True)
 
     all_calls = _all_tool_calls(trajectory)
     if not all_calls:

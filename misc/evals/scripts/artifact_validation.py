@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from process_assertions import _bounds
+
 
 @dataclass
 class ArtifactAssertionResult:
@@ -183,10 +185,18 @@ def _eval_file_not_exists(root: Path, assertion: dict) -> ArtifactAssertionResul
     )
 
 
+def _flags(assertion: dict) -> int:
+    """contains and not-contains read `flags` "i" or none; any other value raises."""
+    flags = assertion.get("flags", "")
+    if flags not in ("", "i"):
+        raise ValueError(f"'flags' must be \"i\", got {flags!r}")
+    return re.IGNORECASE if flags == "i" else 0
+
+
 def _eval_contains(root: Path, assertion: dict) -> ArtifactAssertionResult:
     file_pattern = assertion["file"]
     regex = assertion["pattern"]
-    flags = re.IGNORECASE if assertion.get("flags", "") == "i" else 0
+    flags = _flags(assertion)
 
     matches = _resolve_glob(root, file_pattern)
     if not matches:
@@ -227,7 +237,7 @@ def _eval_contains(root: Path, assertion: dict) -> ArtifactAssertionResult:
 def _eval_not_contains(root: Path, assertion: dict) -> ArtifactAssertionResult:
     file_pattern = assertion["file"]
     regex = assertion["pattern"]
-    flags = re.IGNORECASE if assertion.get("flags", "") == "i" else 0
+    flags = _flags(assertion)
 
     matches = _resolve_glob(root, file_pattern)
     if not matches:
@@ -370,8 +380,7 @@ def _eval_json_valid(root: Path, assertion: dict) -> ArtifactAssertionResult:
 
 def _eval_file_count(root: Path, assertion: dict) -> ArtifactAssertionResult:
     pattern = assertion["glob"]
-    min_count = assertion.get("min")
-    max_count = assertion.get("max")
+    min_count, max_count = _bounds(assertion, "glob")
 
     matches = _resolve_glob(root, pattern)
     count = len(matches)
@@ -417,7 +426,7 @@ def _eval_hcl_resource_exists(root: Path, assertion: dict) -> ArtifactAssertionR
             file_matched=None,
         )
 
-    pattern = rf'{resource_type}\s+"?{re.escape(resource_name)}"?\s*\{{'
+    pattern = rf'{re.escape(resource_type)}\s+"?{re.escape(resource_name)}"?\s*\{{'
     for f in tf_files:
         try:
             content = f.read_text(errors="replace")
@@ -1158,6 +1167,8 @@ def _validator_script(root: Path, validator: dict, repo_root: Path) -> Validator
             detail=f"Script not found: {validator['path']}", exit_code=None, duration_ms=0,
         )
 
+    if not isinstance(validator.get("args", []), list):
+        raise TypeError(f"'args' must be a list, got {type(validator['args']).__name__}")
     args = []
     for arg in validator.get("args", []):
         args.append(arg.replace("{root}", str(root)))
