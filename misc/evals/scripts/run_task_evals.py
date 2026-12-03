@@ -29,7 +29,8 @@ reader):
      (`~/.apex-eval`)". The
      --aws-session-policy, --aws-region and --aws-duration flags are removed.
   2. Run `claude -p <prompt>` streaming stream-json. Write
-       transcript.md, events.jsonl, outputs/, timing.json, metrics.json
+       transcript.md, events.jsonl, outputs/, staged-files.json, timing.json,
+       metrics.json
      under:
        <skill>/workspace/runs/<UTC>/eval-<id>/<config>/run-<k>/
   3. Invoke a grader `claude -p` with grader.md as the role spec, the
@@ -602,7 +603,9 @@ def snapshot_sandbox_outputs(
 
     `staged` is stage_fixture_files' return. A staged file still byte-identical
     to what was staged is then removed from outputs_dir, so a check on outputs
-    cannot pass on fixture text alone. A staged file the subject edited is kept.
+    cannot pass on fixture text alone. A staged file the subject edited is kept,
+    and every staged path is listed in staged-files.json beside outputs_dir, so
+    the knowledge runner leaves an edited fixture out of the answer text.
 
     Links are never copied, at the top level or below it: a dangling one
     would crash copytree, and a live one would copy what lies outside the
@@ -623,6 +626,8 @@ def snapshot_sandbox_outputs(
         out = outputs_dir / rel
         if out.is_file() and _sha256(out) == digest:
             out.unlink()
+    (outputs_dir.parent / "staged-files.json").write_text(
+        json.dumps(sorted(staged or {}), indent=2) + "\n")
 
 
 # ---------- subject run -------------------------------------------------------
@@ -1394,16 +1399,31 @@ def resolve_target(run_key: str) -> dict:
     }
 
 
+def _read_cases(path: Path) -> list[dict]:
+    """The `evals` entries of an evals.json. A top level that is not an
+    object, an `evals` that is present, truthy and not a list, or an entry
+    that is not an object raises ValueError naming the file, and for an entry its index."""
+    data = json.loads(path.read_text())
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: the top level must be an object")
+    cases = data.get("evals") or []
+    if not isinstance(cases, list):
+        raise ValueError(f"{path}: evals must be a list")
+    for i, case in enumerate(cases):
+        if not isinstance(case, dict):
+            raise ValueError(f"{path}: evals[{i}] must be an object")
+    return cases
+
+
 def load_shared_cases(classes: list[str]) -> list[dict]:
     """The runnable shared cases of each class: every case with a "prompt"
     in classes/<class>/evals/<suite>/evals.json, tagged with its source and
-    fixture folder."""
+    fixture folder. A malformed file raises ValueError (_read_cases)."""
     cases: list[dict] = []
     for cls in classes:
         for suite_json in sorted((CLASSES_ROOT / cls / "evals").glob("*/evals.json")):
-            data = json.loads(suite_json.read_text())
-            for case in data.get("evals") or []:
-                if not isinstance(case, dict) or not case.get("prompt"):
+            for case in _read_cases(suite_json):
+                if not case.get("prompt"):
                     continue
                 case = dict(case)
                 case["_source"] = f"class:{cls}/{suite_json.parent.name}"
@@ -1432,11 +1452,14 @@ def merge_cases(own: list[dict], shared: list[dict]) -> list[dict]:
 
 def target_cases(target: dict, include_live_only: bool) -> list[dict]:
     """The cases a run of `target` (resolve_target) runs: its own and its
-    classes' shared ones (merge_cases; raises ValueError), without
+    classes' shared ones (raises ValueError), without
     live_only cases unless `include_live_only`."""
     own: list[dict] = []
     if target["own_eval_dir"] is not None:
-        for case in json.loads((target["own_eval_dir"] / "evals.json").read_text()).get("evals") or []:
+        path = target["own_eval_dir"] / "evals.json"
+        for i, case in enumerate(_read_cases(path)):
+            if "id" not in case:
+                raise ValueError(f"{path}: evals[{i}] has no id")
             own.append(dict(case, _source="own", _fixture_root=target["own_eval_dir"]))
     cases = merge_cases(own, load_shared_cases(target["classes"]))
     for case in cases:

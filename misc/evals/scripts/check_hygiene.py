@@ -42,6 +42,20 @@ def _load_script(name: str, filename: str):
     return mod
 
 
+def _object_entries(value: Any, where: str, warnings: list[str]) -> list[tuple[int, dict]]:
+    """A list's (index, entry) object pairs; a non-list value or non-object entry warns."""
+    if not isinstance(value, list):
+        warnings.append(f"{where} must be a list")
+        return []
+    pairs = []
+    for i, entry in enumerate(value):
+        if isinstance(entry, dict):
+            pairs.append((i, entry))
+        else:
+            warnings.append(f"{where}[{i}] must be an object")
+    return pairs
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
@@ -173,7 +187,7 @@ def main() -> int:
         VALID_STRUCTURAL_TYPES = {
             "file-exists", "file-not-exists", "contains", "not-contains",
             "yaml-valid", "json-valid", "file-count", "hcl-resource-exists",
-            "json-schema", "mermaid-valid",
+            "hcl-attribute-check", "mermaid-valid",
         }
         VALID_VALIDATOR_TYPES = {
             "terraform-fmt", "terraform-validate", "checkov", "shellcheck",
@@ -190,15 +204,17 @@ def main() -> int:
             for key in aa:
                 if key not in ("root_glob", "validators", "structural"):
                     warnings.append(f"evals.json prompt id={pid}: unknown artifact_assertions key '{key}'")
-            for i, s in enumerate(aa.get("structural") or []):
+            for i, s in _object_entries(aa.get("structural") or [],
+                                        f"evals.json prompt id={pid}: structural", warnings):
                 stype = s.get("type")
-                if stype not in VALID_STRUCTURAL_TYPES:
+                if not isinstance(stype, str) or stype not in VALID_STRUCTURAL_TYPES:
                     warnings.append(
                         f"evals.json prompt id={pid}: structural[{i}] has unknown type '{stype}'"
                     )
-            for i, v in enumerate(aa.get("validators") or []):
+            for i, v in _object_entries(aa.get("validators") or [],
+                                        f"evals.json prompt id={pid}: validators", warnings):
                 vtype = v.get("type")
-                if vtype not in VALID_VALIDATOR_TYPES:
+                if not isinstance(vtype, str) or vtype not in VALID_VALIDATOR_TYPES:
                     warnings.append(
                         f"evals.json prompt id={pid}: validators[{i}] has unknown type '{vtype}'"
                     )
@@ -206,6 +222,12 @@ def main() -> int:
                     warnings.append(
                         f"evals.json prompt id={pid}: validators[{i}] type=script requires 'path'"
                     )
+
+        # 5b. process_assertions (if present) must be a list of objects; falsy non-lists warn too.
+        for p in prompts:
+            if "process_assertions" in p:
+                _object_entries(p["process_assertions"],
+                                f"evals.json prompt id={p.get('id', '?')}: process_assertions", warnings)
 
         # 6. .skilleval.yaml presence and basic structure.
         skilleval_path = rae.EVALS_ROOT / skill / ".skilleval.yaml"

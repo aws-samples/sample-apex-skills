@@ -53,14 +53,16 @@ def main() -> int:
         print(f"missing: {evals_json_path}", file=sys.stderr)
         return 2
 
-    evals_data = json.loads(evals_json_path.read_text())
-    prompts = evals_data.get("evals") or []
-
     assertions_by_id: dict[int, list[dict]] = {}
-    for p in prompts:
-        pa = p.get("process_assertions")
-        if pa:
-            assertions_by_id[p["id"]] = pa
+    try:
+        evals_data = json.loads(evals_json_path.read_text())
+        for p in evals_data.get("evals") or []:
+            pa = p.get("process_assertions")
+            if pa:
+                assertions_by_id[p["id"]] = pa
+    except (ValueError, AttributeError, KeyError, TypeError) as exc:
+        print(f"[process] {args.skill}: invalid {evals_json_path}: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
 
     if not assertions_by_id:
         print(f"[process] {args.skill}: no process_assertions defined in evals.json", file=sys.stderr)
@@ -82,13 +84,22 @@ def main() -> int:
         if not metadata_file.exists():
             continue
 
-        metadata = json.loads(metadata_file.read_text())
-        eval_id = metadata.get("eval_id")
-        if eval_id not in assertions_by_id:
-            continue
+        try:
+            metadata = json.loads(metadata_file.read_text())
+            eval_id = metadata.get("eval_id")
+            if eval_id not in assertions_by_id:
+                continue
+        except (ValueError, AttributeError, TypeError) as exc:
+            print(f"[process] {args.skill}: invalid {metadata_file}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
 
-        rel = run_dir.relative_to(EVALS_ROOT / args.skill / "workspace")
-        trajectory = parse_events_file(events_file)
+        ws_root = EVALS_ROOT / args.skill / "workspace"
+        rel = run_dir.relative_to(ws_root) if run_dir.is_relative_to(ws_root) else run_dir
+        try:
+            trajectory = parse_events_file(events_file)
+        except (AttributeError, TypeError, ValueError) as exc:
+            print(f"[process] {args.skill}: invalid {events_file}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
         results = evaluate(trajectory, assertions_by_id[eval_id])
 
         (run_dir / "process-assertions.json").write_text(

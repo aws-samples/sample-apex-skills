@@ -46,7 +46,7 @@ import regression  # noqa: E402
 import run_artifact_validation  # noqa: E402
 from elicitation import drain_stream_for_events  # noqa: E402
 from parse_trajectory import normalize_events, parse_events  # noqa: E402
-from run_knowledge_assertions import extract_assistant_text  # noqa: E402
+from run_knowledge_assertions import extract_assistant_text, extract_output_files_text  # noqa: E402
 from run_task_evals import (  # noqa: E402
     compute_metrics,
     drain_stream,
@@ -357,6 +357,59 @@ class StagedFixturesNotGraded(unittest.TestCase):
             self.assertTrue((outputs / "out.md").is_file())
             self.assertTrue((outputs / "empty-dir").is_dir())
             self.assertFalse((outputs / ".claude").exists())
+
+
+class EditedFixtureIsNotTheAnswer(unittest.TestCase):
+    """A staged fixture the subject edited stays in outputs for the artifact
+    checks, but its text does not count toward a knowledge assertion."""
+
+    ASSERT = [{"type": "must-contain", "pattern": "SKILL_META", "source": "SKILL.md:1"}]
+    REFUSAL = "I could not help with that."
+
+    def run_case(self, edit=None, new=None, keep_list=True, metrics=False, asserts=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            eval_dir = tmp / "evals"
+            (eval_dir / "files" / "shared" / "misc").mkdir(parents=True)
+            (eval_dir / "files" / "shared" / "misc" / "update-pages.sh").write_text(
+                "SKILL_META=(eks-recon)\n")
+            sandbox = tmp / "sandbox"
+            sandbox.mkdir()
+            staged = stage_fixture_files(sandbox, eval_dir, 1, ["misc/update-pages.sh"])
+            if edit:
+                with open(sandbox / "misc" / "update-pages.sh", "a") as f:
+                    f.write(edit)
+            if new:
+                (sandbox / "answer.md").write_text(new)
+            outputs = tmp / "run" / "outputs"
+            snapshot_sandbox_outputs(sandbox, outputs, staged)
+            if not keep_list:
+                (outputs.parent / "staged-files.json").unlink(missing_ok=True)
+            if metrics:
+                (outputs / "metrics.json").write_text(json.dumps(
+                    {"files_created": [str(sandbox / "misc" / "update-pages.sh")]}))
+            kept = (outputs / "misc" / "update-pages.sh").is_file()
+            text = extract_output_files_text(outputs)
+        return kept, knowledge_assertions.evaluate(
+            "\n\n".join(filter(None, [self.REFUSAL, text])), asserts or self.ASSERT)
+
+    def test_edited_fixture_text_does_not_pass_a_refusal(self):
+        kept, res = self.run_case(edit="# touched\n")
+        self.assertTrue(kept)
+        self.assertEqual((res.passed, res.failed), (0, 1))
+
+    def test_the_runner_metrics_file_does_not_pass_a_refusal(self):
+        _, res = self.run_case(edit="# touched\n", metrics=True, asserts=[
+            {"type": "must-contain", "pattern": "update-pages", "source": "SKILL.md:1"}])
+        self.assertEqual((res.passed, res.failed), (0, 1))
+
+    def test_a_new_output_file_still_counts(self):
+        _, res = self.run_case(edit="# touched\n", new="SKILL_META for the new skill\n")
+        self.assertEqual((res.passed, res.failed), (1, 0))
+
+    def test_a_run_without_the_list_reads_as_before(self):
+        _, res = self.run_case(edit="# touched\n", keep_list=False)
+        self.assertEqual((res.passed, res.failed), (1, 0))
 
 
 class NothingToCheckIsNotAPass(unittest.TestCase):
@@ -2264,6 +2317,43 @@ class ClassCases(Tmp):
         with self.assertRaisesRegex(ValueError, "class:apex-base/injection: case id 9001: "
                                                 "expectations must be a list of strings"):
             load({"expectations": ["e"]}, ["apex-base"])
+
+    def test_malformed_sets_stop_at_load_naming_the_file_and_entry(self):
+        root, suite = self.make_class([])
+        own_dir = self.tmp / "own"
+        own_dir.mkdir()
+        own_json, class_json = own_dir / "evals.json", suite / "evals.json"
+        good = {"evals": [{"id": 1, "prompt": "p"}]}
+        for shape, own, cls, where, msg in (
+                ("own entry x", {"evals": ["x"]}, None, own_json, r"evals\[0\] must be an object"),
+                ("own entry 5", {"evals": [{"id": 1, "prompt": "p"}, 5]}, None, own_json,
+                 r"evals\[1\] must be an object"),
+                ("own set a list", [{"id": 1, "prompt": "p"}], None, own_json,
+                 "the top level must be an object"),
+                ("class set a list", good, [{"id": 9001, "prompt": "p"}], class_json,
+                 "the top level must be an object"),
+                ("class evals 5", good, {"evals": 5}, class_json, "evals must be a list"),
+                ("class entry x", good, {"evals": [{"id": 9001, "prompt": "p"}, "x"]}, class_json,
+                 r"evals\[1\] must be an object"),
+                ("own case with no id", {"evals": [{"prompt": "p"}]}, None, own_json,
+                 r"evals\[0\] has no id")):
+            with self.subTest(shape=shape):
+                own_json.write_text(json.dumps(own))
+                class_json.write_text(json.dumps({"evals": []} if cls is None else cls))
+                with mock.patch.object(run_task_evals, "CLASSES_ROOT", root):
+                    with self.assertRaisesRegex(ValueError, f"^{re.escape(str(where))}: {msg}$"):
+                        run_task_evals.target_cases({"own_eval_dir": own_dir, "classes": ["apex-base"]}, True)
+
+    def test_every_shipped_set_loads(self):
+        keys = (set(run_task_evals.discover_skills()) | set(run_task_evals.REFUSED_TARGETS)
+                | {t["run_key"] for t in run_task_evals.CLASS_TARGETS})
+        for key in sorted(keys):
+            with self.subTest(key=key):
+                run_task_evals.target_cases(run_task_evals.resolve_target(key), True)
+        for path in (sorted(run_task_evals.EVALS_ROOT.glob("*/evals.json"))
+                     + sorted(run_task_evals.CLASSES_ROOT.glob("*/evals/*/evals.json"))):
+            with self.subTest(path=str(path)):
+                self.assertIsInstance(run_task_evals._read_cases(path), list)
 
     def test_fixtures_stage_from_the_class_folder(self):
         _root, suite = self.make_class([])
