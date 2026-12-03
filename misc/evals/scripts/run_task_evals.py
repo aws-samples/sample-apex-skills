@@ -29,7 +29,8 @@ reader):
      (`~/.apex-eval`)". The
      --aws-session-policy, --aws-region and --aws-duration flags are removed.
   2. Run `claude -p <prompt>` streaming stream-json. Write
-       transcript.md, events.jsonl, outputs/, timing.json, metrics.json
+       transcript.md, events.jsonl, outputs/, staged-files.json, timing.json,
+       metrics.json
      under:
        <skill>/workspace/runs/<UTC>/eval-<id>/<config>/run-<k>/
   3. Invoke a grader `claude -p` with grader.md as the role spec, the
@@ -602,7 +603,9 @@ def snapshot_sandbox_outputs(
 
     `staged` is stage_fixture_files' return. A staged file still byte-identical
     to what was staged is then removed from outputs_dir, so a check on outputs
-    cannot pass on fixture text alone. A staged file the subject edited is kept.
+    cannot pass on fixture text alone. A staged file the subject edited is kept,
+    and every staged path is listed in staged-files.json beside outputs_dir, so
+    the knowledge runner leaves an edited fixture out of the answer text.
 
     Links are never copied, at the top level or below it: a dangling one
     would crash copytree, and a live one would copy what lies outside the
@@ -623,6 +626,8 @@ def snapshot_sandbox_outputs(
         out = outputs_dir / rel
         if out.is_file() and _sha256(out) == digest:
             out.unlink()
+    (outputs_dir.parent / "staged-files.json").write_text(
+        json.dumps(sorted(staged or {}), indent=2) + "\n")
 
 
 # ---------- subject run -------------------------------------------------------
