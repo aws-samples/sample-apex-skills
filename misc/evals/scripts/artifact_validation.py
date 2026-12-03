@@ -435,13 +435,15 @@ def _eval_hcl_resource_exists(root: Path, assertion: dict) -> ArtifactAssertionR
             file_matched=None,
         )
 
-    pattern = rf'{re.escape(resource_type)}\s+"?{re.escape(resource_name)}"?\s*\{{'
+    pattern = rf'(?m)^[ \t]*resource\s+"{re.escape(resource_type)}"\s+"{re.escape(resource_name)}"\s*\{{'
     for f in tf_files:
         try:
             content = f.read_text(errors="replace")
         except OSError:
             continue
-        if re.search(pattern, content):
+        code = re.sub(r'(?ms)"(?:\\.|[^"\\\n])*"|#[^\n]*|//[^\n]*|/\*.*?\*/|<<-?([A-Za-z_]\w*)[ \t]*\n.*?^[ \t]*\1[ \t]*$',
+                      lambda m: m[0] if m[0][0] == '"' else '', content)
+        if re.search(pattern, code):
             rel = f.relative_to(root)
             return ArtifactAssertionResult(
                 assertion=assertion,

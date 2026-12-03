@@ -138,6 +138,29 @@ class ArtifactEntries(unittest.TestCase):
         res = av.validate_run(_tmpdir(self), {"structural": None, "validators": None}, REPO_ROOT)
         self.assertEqual((res.structural_results, res.validator_results), ([], []))
 
+    def test_hcl_resource_exists_reads_a_resource_block(self):
+        root = _tmpdir(self)
+        (root / "main.tf").write_text('data "aws_iam_role" "main" {\n}\n'
+                                      '# resource "aws_s3_bucket" "logs" {\n'
+                                      'my_resource "aws_s3_bucket" "mine" {\n}\n'
+                                      '/*\nresource "aws_s3_bucket" "old" {\n}\n*/\n'
+                                      'locals {\n  doc = <<EOT\nresource "aws_iam_role" "doc" {\n}\nEOT\n'
+                                      '  tab = <<-EOT\n    resource "aws_iam_role" "tab" {\n    }\n    EOT\n}\n'
+                                      'resource "aws_eks_cluster" "main" {\n  name = "demo"\n}\n')
+        for rtype, rname, status in (("aws_eks_cluster", "main", "passed"),
+                                     ("eks_cluster", "main", "failed"),
+                                     ("aws_iam_role", "main", "failed"),
+                                     ("aws_s3_bucket", "logs", "failed"),
+                                     ("", "main", "failed"),
+                                     ("aws_s3_bucket", "mine", "failed"),
+                                     ("aws_s3_bucket", "old", "failed"),
+                                     ("aws_iam_role", "doc", "failed"),
+                                     ("aws_iam_role", "tab", "failed")):
+            with self.subTest(rtype=rtype, rname=rname):
+                res = av.run_structural_assertions(
+                    root, [{"type": "hcl-resource-exists", "resource_type": rtype, "resource_name": rname}])
+                self.assertEqual(res[0].status, status, res[0].evidence)
+
     def test_artifact_cli_prints_failed_entry_of_any_shape(self):
         tmp = _tmpdir(self)
         (tmp / "eval-1" / "with_skill" / "run-1" / "outputs").mkdir(parents=True)
