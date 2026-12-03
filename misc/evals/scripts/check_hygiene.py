@@ -150,6 +150,9 @@ def main() -> int:
             pid = p.get("id")
             if pid is None:
                 continue
+            if isinstance(pid, (list, dict)):
+                warnings.append(f"evals.json prompt index {idx}: id must not be a list or an object")
+                continue
             if pid in seen_ids:
                 warnings.append(
                     f"evals.json has duplicate id={pid} (indices {seen_ids[pid]} and {idx})"
@@ -174,8 +177,15 @@ def main() -> int:
         # 4. Referenced files entries (if non-empty) must exist on disk.
         files_dir = rae.EVALS_ROOT / skill / "files"
         for p in prompts:
-            for f in p.get("files") or []:
+            files = p.get("files") or []
+            if not isinstance(files, list):
+                warnings.append(f"evals.json prompt id={p.get('id', '?')}: files must be a list")
+                continue
+            for i, f in enumerate(files):
                 if not f:
+                    continue
+                if not isinstance(f, str):
+                    warnings.append(f"evals.json prompt id={p.get('id', '?')}: files[{i}] must be a string")
                     continue
                 file_path = files_dir / f
                 if not file_path.exists():
